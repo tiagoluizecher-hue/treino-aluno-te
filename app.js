@@ -59,14 +59,9 @@ const sb = BACKEND ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.sup
 const DEMO_CODE = "";
 const DEMO_KEY = "te_interativo_demo_v1";
 const CURRENT_KEY = "te_interativo_current_session_v1";
-const VIEW_KEY = "te_interativo_student_view_v1";
-function initialStudentView() {
-  try {
-    return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "cards";
-  } catch (_) {
-    return "cards";
-  }
-}
+/* Sem alternância Lista/Cartões (decisão do Tiago em 25/12/2026):
+   o treino do aluno mostra sempre os cards inteiros, com tudo do
+   exercício visível, sem precisar abrir detalhes. */
 
 const SEED_EXERCISES = [
   ["20000000-0000-4000-8000-000000000001","SUPINO RETO (BARRA)","PEITO","assets/gifs/supino-reto.gif","https://www.youtube.com/shorts/UHa9U-O09_U"],
@@ -306,7 +301,6 @@ const state = {
   accessCode: sessionStorage.getItem("te_access_code") || "",
   portal: null,
   selectedWorkoutId: null,
-  studentView: initialStudentView(),
   loadDrafts: {},
   session: null,
   sessionStarting: false,
@@ -379,11 +373,10 @@ function shell(content) {
 }
 
 function render() {
-  /* Na visão Cartões, cada exercício vira um bloco que encaixa na tela ao
-     rolar. A classe fica no <html> porque quem rola é a página; na Lista,
-     no painel e no login ela é removida e a rolagem volta a ser normal. */
+  /* Cada exercício é um card inteiro que encaixa na tela ao rolar.
+     A classe fica no <html> porque quem rola é a página; no painel,
+     nas avaliações e no login ela é removida e a rolagem é normal. */
   const cardsSnap = state.route === "aluno" && state.studentTab === "treino" &&
-    state.studentView === "cards" &&
     Boolean(state.portal && currentWorkout());
   document.documentElement.classList.toggle("student-cards-snap", cardsSnap);
   /* Parágrafos homogêneos valem só para a página do aluno. */
@@ -641,15 +634,12 @@ function restoreCurrentSession() {
 }
 
 /* Rolagem/foco automáticos do bloco: depois da PSE a tela vai sozinha ao
-   exercício certo, na Lista e nos Cartões (com GIF), sem toque extra de
-   navegação. O botão "Iniciar série" do destino recebe o foco (sem rolar
+   card inteiro do exercício certo, sem toque extra de navegação. O botão "Iniciar série" do destino recebe o foco (sem rolar
    de novo) para a próxima ação estar pronta; se a aluna já tocou em outra
    coisa nesse meio-tempo, o foco não é roubado. */
 function scrollToExercise(weId) {
   requestAnimationFrame(() => {
-    const el = document.getElementById(state.studentView === "list" ? `list-exercise-${weId}` : `exercise-${weId}`)
-      || document.getElementById(`exercise-${weId}`)
-      || document.getElementById(`list-exercise-${weId}`);
+    const el = document.getElementById(`exercise-${weId}`);
     if (!el) return;
     const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
     el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
@@ -787,43 +777,22 @@ function renderStudent() {
     <div class="tabs student-workout-tabs" role="tablist" aria-label="Treinos do microciclo">
       ${state.portal.workouts.map(w => `<button class="tab ${w.id === workout.id ? "active" : ""}" data-action="select-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}
     </div>
+    ${inSession
+      ? paused
+        ? `<button class="btn green small" data-action="resume-session">Continuar</button>`
+        : `<button class="btn light small" data-action="pause-session">Pausar</button>`
+      : ""}
   </div>
 
-  <section class="student-sticky-header" aria-label="Cabeçalho do treino">
-    <div class="student-sticky-main">
-      <div class="student-identity">
-        <strong>${esc(state.portal.student.name)}</strong>
-        <span>${esc(microcycleLabel(workout))} · ${esc(workout.name)}${workout.title ? ` — ${esc(workout.title)}` : ""}</span>
-      </div>
-      <div class="view-toggle" role="group" aria-label="Forma de visualização do treino">
-        <button type="button" class="${state.studentView === "list" ? "active" : ""}"
-                data-action="set-student-view" data-view="list"
-                aria-pressed="${state.studentView === "list"}"><span aria-hidden="true">☰</span> Lista</button>
-        <button type="button" class="${state.studentView === "cards" ? "active" : ""}"
-                data-action="set-student-view" data-view="cards"
-                aria-pressed="${state.studentView === "cards"}"><span aria-hidden="true">▦</span> Cartões</button>
-      </div>
-    </div>
-    <div class="sessionbar">
-      <div style="min-width:170px;flex:1">
-        <div class="row spread small"><span>${doneSets} de ${totalSets} séries</span><span>${totalSets ? Math.round(doneSets/totalSets*100) : 0}%</span></div>
-        <div class="progress"><div style="width:${totalSets ? doneSets/totalSets*100 : 0}%"></div></div>
-      </div>
-      ${inSession
-        ? paused
-          ? `<button class="btn green small" data-action="resume-session">Continuar</button>`
-          : `<button class="btn light small" data-action="pause-session">Pausar</button>`
-        : ""}
-    </div>
-  </section>
+  <div class="workout-progress-sticky" aria-label="Progresso do treino">
+    <div class="progress" role="progressbar" aria-label="${doneSets} de ${totalSets} séries feitas" aria-valuemin="0" aria-valuemax="${totalSets}" aria-valuenow="${doneSets}"><div style="width:${totalSets ? doneSets/totalSets*100 : 0}%"></div></div>
+  </div>
 
   ${renderWorkoutGuide(workout)}
 
-  ${state.studentView === "list"
-    ? renderExerciseList(workout)
-    : `<section class="exercise-blocks" aria-label="Exercícios do treino, um bloco por exercício">
-        ${workout.exercises.map((ex, idx) => renderExercise(ex, idx)).join("")}
-      </section>`}
+  <section class="exercise-blocks" aria-label="Exercícios do treino, cards inteiros um por exercício">
+    ${workout.exercises.map((ex, idx) => renderExercise(ex, idx)).join("")}
+  </section>
 
   <section class="card finish-card student-snap-block">
     <h2>Finalizar sessão</h2>
@@ -864,43 +833,6 @@ function exerciseThumb(ex, cls="") {
     return `<span class="ex-thumb ex-thumb-empty ${cls}" aria-label="Sem GIF neste exercício" title="Sem GIF neste exercício">Sem GIF</span>`;
   }
   return `<button type="button" class="ex-thumb ${cls}" data-action="zoom-gif" data-src="${esc(ex.gif_url)}" data-name="${esc(ex.name)}" aria-label="Ampliar GIF de ${esc(ex.name)}"><img src="${esc(ex.gif_url)}" alt="GIF de ${esc(ex.name)}" loading="lazy" decoding="async"></button>`;
-}
-
-function renderExerciseList(workout) {
-  return `<section class="card exercise-list-card" aria-label="Lista compacta de exercícios">
-    <div class="exercise-list-head">
-      <div>
-        <h2>Exercícios do treino</h2>
-        <p class="small muted">Veja a ficha de forma compacta, execute as séries por aqui ou toque em Detalhes para abrir o cartão com GIF e ajuste de carga.</p>
-      </div>
-      <span class="badge">${workout.exercises.length} exercícios</span>
-    </div>
-    <div class="compact-list" role="list">
-      ${workout.exercises.map((ex, idx) => {
-        const progress = exerciseSetProgress(ex);
-        const pair = blockFor(workout.exercises, idx);
-        const isNext = state.session?.focusWeId === ex.id;
-        return `<article class="compact-exercise ${progress.complete ? "done" : ""} ${progress.runningNumber ? "running" : ""} ${isNext ? "biset-next" : ""}" id="list-exercise-${ex.id}" role="listitem">
-          <div class="compact-main">
-            <span class="compact-number" aria-hidden="true">${idx + 1}</span>
-            <div class="compact-title">
-              <button type="button" data-action="open-exercise-detail" data-we="${ex.id}">${esc(ex.name)}</button>
-              <span>${esc(ex.muscle_group)}${pair ? ` · <span class="badge red">${pair.label} ${pair.position} de ${pair.size}</span>` : ""}</span>
-            </div>
-            <button type="button" class="btn ghost small compact-details" data-action="open-exercise-detail" data-we="${ex.id}">Detalhes</button>
-          </div>
-          <div class="compact-metrics" aria-label="Séries, repetições, intervalo e carga">
-            <div><span>Séries</span><strong>${ex.sets}</strong></div>
-            <div><span>Reps</span><strong>${esc(ex.reps)}</strong></div>
-            <div><span>Intervalo</span><strong>${fmtTime(ex.rest_seconds)}</strong></div>
-            <div><span>Carga</span><strong>${esc(state.session?.loads?.[ex.id] ?? state.loadDrafts[ex.id] ?? ex.prescribed_load_kg ?? "—")} kg</strong></div>
-          </div>
-          ${ex.video_url ? `<div class="exercise-actions compact-video">${videoButton(ex)}</div>` : (!ex.gif_url ? `<p class="small muted">Sem GIF neste exercício</p>` : "")}
-          ${renderSetControl(ex, true)}
-        </article>`;
-      }).join("")}
-    </div>
-  </section>`;
 }
 
 function renderExercise(ex, idx) {
@@ -2848,10 +2780,11 @@ function renderTreinoTab(entry) {
       <h3>Exercícios</h3>
       ${workoutExercises.map((we, i) => {
         const ex = exerciseById[we.exercise_id] || {};
-        return `<div class="card" style="box-shadow:none">
-          <div class="ex-head-row">${exerciseThumb(ex)}
+        return `<div class="card admin-exercise-card" style="box-shadow:none">
+          <div class="ex-head-row">${exerciseThumb(ex, "ex-thumb-xl")}
             <div class="ex-head-main"><strong>${i + 1}. ${esc(ex.name || "Exercício removido")}</strong>
             <span class="badge">${esc(ex.muscle_group || "")}</span>
+            ${ex.gif_url ? `<span class="small muted">Toque no GIF para ampliar</span>` : `<span class="small muted">Sem GIF neste exercício</span>`}
             ${ex.video_url ? videoButton(ex) : ""}</div>
           </div>
           <div class="inline-fields">
@@ -2862,6 +2795,7 @@ function renderTreinoTab(entry) {
             <div><label>Ordem</label><input type="number" data-we-field="sort_order" data-id="${we.id}" value="${we.sort_order}"></div>
             <div><label>Bloco (grupo)</label><input type="number" min="1" step="1" data-we-field="biset_group" data-id="${we.id}" value="${we.biset_group ?? ""}" placeholder="—" title="Mesmo número em exercícios seguidos = bloco com fluxo automático: 2 = bi-set, 3 = tri-set, 4+ = superset/circuito. Vazio = fora de bloco."></div>
           </div>
+          <div><label>Observações / PSE e RIR alvo</label><input data-we-field="notes" data-id="${we.id}" value="${esc(we.notes || "")}" placeholder="Ex.: PSE alvo 7–8, RIR alvo 2–3"></div>
           <button type="button" class="btn light small" data-action="remove-workout-exercise" data-id="${we.id}" style="margin-top:10px">Remover do treino</button>
         </div>`;
       }).join("") || "<p>Nenhum exercício neste treino.</p>"}
@@ -3719,21 +3653,6 @@ document.addEventListener("click", async (event) => {
       render();
     }
     else if (action === "retry-assessments") await loadAssessments(true);
-    else if (action === "set-student-view") {
-      const view = el.dataset.view === "list" ? "list" : "cards";
-      state.studentView = view;
-      try { localStorage.setItem(VIEW_KEY, view); } catch (_) {}
-      render();
-    }
-    else if (action === "open-exercise-detail") {
-      state.studentView = "cards";
-      try { localStorage.setItem(VIEW_KEY, "cards"); } catch (_) {}
-      render();
-      requestAnimationFrame(() => {
-        document.getElementById(`exercise-${el.dataset.we}`)
-          ?.scrollIntoView?.({behavior:"smooth",block:"start"});
-      });
-    }
     else if (action === "select-workout") {
       if (state.session && state.session.workoutId !== el.dataset.id) {
         toast("Finalize ou descarte a sessão atual antes de trocar de treino.");

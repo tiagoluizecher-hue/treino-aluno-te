@@ -13,16 +13,16 @@
   --green:#0b8043;--green-soft:#173d2a;--green-line:#2f7d52;
   --amber:#fff4d6;--amber-ink:#3a2f10;
   --radius:18px;--shadow:0 10px 30px rgba(0,0,0,.35);
-  /* Altura ocupada pela barra superior + cabeçalho congelado do aluno.
-     É o respiro que cada bloco de exercício respeita ao encaixar. */
-  --cards-snap-offset:176px
+  /* Altura da barra de progresso do treino, único elemento congelado
+     (a barra superior rola junto). É o respiro que cada card inteiro
+     respeita ao encaixar. */
+  --cards-snap-offset:30px
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
-/* Visão Cartões em blocos: exercício 1 é o bloco 1, exercício 2 é o
-   bloco 2 e assim por diante. A página encaixa um bloco por vez abaixo
-   do cabeçalho congelado, em vez de rolar continuamente. A Lista não
-   recebe esta classe e continua com rolagem normal compacta. Em telas
+/* Cards inteiros em blocos: exercício 1 é o bloco 1, exercício 2 é o
+   bloco 2 e assim por diante. A página encaixa um card por vez abaixo
+   da barra de progresso, em vez de rolar continuamente. Em telas
    baixas o encaixe vira "proximity" para nunca prender nem cortar
    informações e botões de um cartão mais alto que a área visível. */
 html.student-cards-snap{scroll-snap-type:y mandatory;scroll-padding-top:var(--cards-snap-offset)}
@@ -93,17 +93,12 @@ html.student-page .btn{font-size:.84rem}
 html.student-page .btn.small{font-size:.78rem}
 html.student-page .tab{font-size:.82rem}
 html.student-page .student-workout-tabs .tab{font-size:.78rem}
-html.student-page .view-toggle button{font-size:.74rem}
-html.student-page .student-identity strong{font-size:.9rem}
-html.student-page .student-identity span{font-size:.76rem}
-html.student-page .compact-title button{font-size:.88rem}
-html.student-page .compact-title span{font-size:.78rem}
 html.student-page .set-progress-copy strong{font-size:.84rem}
 html.student-page .set-progress-copy span{font-size:.74rem}
 html.student-page .rest,
 html.student-page #toast{font-size:.84rem}
 
-.topbar{position:sticky;top:0;z-index:30;background:rgba(38,38,38,.96);border-bottom:3px solid #141414;backdrop-filter:blur(8px)}
+.topbar{background:rgba(38,38,38,.96);border-bottom:3px solid #141414;backdrop-filter:blur(8px)}
 .topbar-inner{max-width:1120px;margin:auto;padding:7px 14px 7px 22px;display:flex;align-items:center;gap:10px}
 .logo{width:auto;height:46px;object-fit:contain;object-position:center;background:transparent;border-radius:0;padding:0;margin-left:4px;flex:0 0 auto}
 .brand{line-height:1.05;flex:0 0 auto;min-width:max-content}.brand strong{display:block;font-size:.92rem;letter-spacing:.07em}.brand span{color:var(--red-text);font-size:.62rem;font-weight:800;letter-spacing:.22em;text-shadow:0 0 8px rgba(229,72,77,0.27),0 0 18px rgba(229,72,77,0.15)}
@@ -154,52 +149,15 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(229,72,77,0.17);b
 .student-workout-tabs{gap:6px;padding:2px 0 6px}
 .student-workout-tabs .tab{padding:5px 10px;min-height:32px;font-size:.82rem}
 
-.sessionbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
-/* Pausar/Continuar não pode aumentar a altura do cabeçalho congelado,
-   senão o encaixe dos blocos de exercício desalinha. */
-.student-sticky-header .sessionbar{flex-wrap:nowrap}
-.student-sticky-header .sessionbar>div{min-width:0!important;flex:1 1 auto!important}
-.student-sticky-header .sessionbar .btn{flex:0 0 auto}
-.clock{font-variant-numeric:tabular-nums;font-size:1.35rem;font-weight:900;letter-spacing:.03em;text-align:center}
+/* Único elemento congelado do treino: a barra de progresso, fina,
+   logo abaixo da barra superior. Nome, alternância de visão e pausar
+   saíram da linha congelada (decisão do Tiago em 25/12/2026). */
+.workout-progress-sticky{position:sticky;top:0;z-index:25;padding:6px 2px;background:rgba(38,38,38,.94);backdrop-filter:blur(8px)}
 .progress{height:10px;background:#1c1c1c;border:1px solid var(--line-soft);border-radius:999px;overflow:hidden}.progress>div{height:100%;background:var(--red-bright);box-shadow:0 0 10px rgba(229,72,77,0.29);transition:width .25s}
-
-/* Cabeçalho congelado do treino: aluno, treino, visualização e progresso
-   continuam visíveis enquanto os exercícios rolam por baixo. */
-.student-sticky-header{position:sticky;top:64px;z-index:25;background:rgba(43,43,43,.97);color:var(--ink);border:1px solid var(--line-soft);border-radius:16px;padding:10px 12px;box-shadow:var(--shadow);backdrop-filter:blur(8px)}
-.student-sticky-main{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;margin-bottom:10px}
-.student-identity{min-width:0;line-height:1.25}
-.student-identity strong{display:block;font-size:.96rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.student-identity span{display:block;color:var(--muted);font-size:.8rem;font-weight:750;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-/* Alternância Lista/Cartões compacta, sem perder toque nem estado ativo. */
-.view-toggle{display:inline-flex;gap:3px;padding:3px;background:#1c1c1c;border:1px solid var(--line-soft);border-radius:999px}
-.view-toggle button{border:1px solid transparent;background:transparent;color:var(--muted);border-radius:999px;padding:4px 9px;min-height:32px;font-size:.8rem;font-weight:900;line-height:1;display:inline-flex;align-items:center;gap:5px}
-.view-toggle button.active{background:var(--red);border-color:var(--red-bright);color:#fff;box-shadow:var(--neon-glow)}
-.view-toggle button:focus-visible,.compact-title button:focus-visible,.set-control-button:focus-visible{outline:3px solid rgba(229,72,77,0.23);outline-offset:2px}
-
-/* Lista compacta, como a visualização em lista das pastas: nome, séries,
-   repetições e intervalo, sem GIF. As séries continuam executáveis aqui. */
-.exercise-list-card{padding:13px}
-.exercise-list-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
-.exercise-list-head h2{margin:0;text-align:left}
-.exercise-list-head p{margin:4px 0 0}
-.compact-list{display:grid;gap:10px}
-.compact-exercise{border:1px solid var(--line-soft);border-radius:16px;background:#2e2e2e;padding:13px;scroll-margin-top:var(--cards-snap-offset)}
 /* Destino do fluxo automático do bi-set: a tela rola até ele após a PSE e
    o contorno vermelho mostra onde a próxima série acontece. */
-.exercise.biset-next,.compact-exercise.biset-next{border-color:var(--red-bright);box-shadow:var(--neon-glow),0 4px 18px rgba(0,0,0,.28)}
+.exercise.biset-next{border-color:var(--red-bright);box-shadow:var(--neon-glow),0 4px 18px rgba(0,0,0,.28)}
 .finish-card{scroll-margin-top:var(--cards-snap-offset)}
-.compact-exercise.done{border-color:var(--green-line);background:var(--green-soft)}
-.compact-exercise.running{border-color:var(--red-bright);background:#472326;box-shadow:0 0 12px rgba(229,72,77,0.13)}
-.compact-main{display:grid;grid-template-columns:38px minmax(0,1fr) auto;gap:11px;align-items:center}
-.compact-number{width:38px;height:38px;border-radius:50%;display:grid;place-items:center;background:var(--surface-3);color:#fff;font-weight:950;border:1px solid var(--line)}
-.compact-exercise.running .compact-number{background:var(--red);border-color:var(--red-bright);box-shadow:var(--neon-glow)}
-.compact-title{min-width:0}
-.compact-title button{display:block;max-width:100%;padding:0;border:0;background:transparent;color:var(--ink);font-weight:900;text-align:left;line-height:1.25}
-.compact-title span{display:block;color:var(--muted);font-size:.82rem;font-weight:700;margin-top:2px}
-.compact-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:12px 0 10px 49px}
-.compact-metrics>div{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:12px;padding:7px 4px;text-align:center;min-width:0}
-.compact-metrics span{display:block;color:var(--faint);font-size:.64rem;font-weight:850;letter-spacing:.05em;text-transform:uppercase;white-space:nowrap}
-.compact-metrics strong{display:block;margin-top:2px;font-size:.88rem;white-space:nowrap}
 /* Um único controle sequencial por exercício: progresso compacto e um
    botão que inicia a próxima série ou conclui a série em andamento. */
 .set-control{display:grid;grid-template-columns:minmax(132px,auto) minmax(72px,1fr) auto;grid-template-areas:"copy progress button" "extra extra extra";align-items:center;gap:10px;margin-top:12px;border:1px solid var(--line-soft);border-radius:14px;background:#2e2e2e;padding:10px 12px}
@@ -207,7 +165,6 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(229,72,77,0.17);b
 .set-extra:empty{display:none}
 .btn-texto{background:none;border:0;padding:2px 0;color:var(--muted);font:inherit;font-size:.78rem;font-weight:800;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
 .btn-texto:hover,.btn-texto:focus-visible{color:#fff}
-.set-control.compact{margin:0 0 0 49px;padding:9px 11px}
 .set-control.running{border-color:var(--red-bright);background:#472326;box-shadow:0 0 12px rgba(229,72,77,0.13)}
 .set-control.done{border-color:var(--green-line);background:var(--green-soft)}
 .set-progress-copy{grid-area:copy;min-width:0;line-height:1.25}
@@ -218,17 +175,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(229,72,77,0.17);b
 .set-control.done .set-progress>div{background:var(--green);box-shadow:none}
 .set-control-button{grid-area:button;min-width:132px;white-space:nowrap}
 @media(max-width:640px){
-  :root{--cards-snap-offset:208px}
-  .student-sticky-header{top:56px;padding:9px 10px}
-  .student-sticky-main{align-items:stretch}
-  .student-identity{flex:1 1 150px}
-  .view-toggle{flex:1 1 176px}
-  .view-toggle button{flex:1;justify-content:center;padding-inline:8px}
-  .compact-main{grid-template-columns:34px minmax(0,1fr) auto;gap:9px}
-  .compact-number{width:34px;height:34px}
-  .compact-metrics,.set-control.compact{margin-left:0}
-  .compact-details{padding-inline:10px}
-  .exercise-list-head{align-items:center}
+  :root{--cards-snap-offset:30px}
   .set-control{grid-template-columns:minmax(118px,1fr) auto;grid-template-areas:"copy button" "progress progress" "extra extra";gap:8px 10px;padding:9px 10px}
   .set-progress-copy strong{font-size:.84rem}
   .set-progress-copy span{font-size:.74rem}
@@ -238,8 +185,8 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(229,72,77,0.17);b
 .exercise{display:grid;grid-template-columns:210px 1fr;gap:15px;scroll-margin-top:var(--cards-snap-offset)}
 .exercise.running{border-color:var(--red-bright)}
 .exercise.done{border-color:var(--green-line)}
-/* Cada cartão ocupa pelo menos a área visível abaixo do cabeçalho
-   congelado, formando um bloco por exercício. É altura mínima, não
+/* Cada card inteiro ocupa pelo menos a área visível abaixo da barra
+   de progresso, formando um bloco por exercício. É altura mínima, não
    fixa: se o conteúdo for maior em telas menores, o cartão cresce e
    nada fica cortado. O respiro inferior evita que a barra fixa de
    descanso cubra o botão da série no fim do bloco. */
@@ -254,12 +201,12 @@ html.student-cards-snap .summary{min-height:0;height:auto;scroll-snap-stop:norma
 .exercise-media{text-align:center}
 .exercise img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:16px;background:var(--surface-3);border:1px solid var(--line-soft)}
 .exercise-media p{text-align:center;margin:8px 0 0}
-/* No celular o GIF cede altura conforme a tela para o bloco inteiro
-   caber abaixo do cabeçalho congelado, sem espremer métricas, carga
+/* No celular o GIF cede altura conforme a tela para o card inteiro
+   caber abaixo da barra de progresso, sem espremer métricas, carga
    nem o botão da série. "contain" evita cortar o movimento. */
 @media(max-width:860px){
   html.student-cards-snap .exercise{gap:8px}
-  html.student-cards-snap .exercise img{height:clamp(180px,calc(100dvh - 600px),340px);max-height:none;object-fit:contain;background:#fff}
+  html.student-cards-snap .exercise img{height:clamp(200px,calc(100dvh - 480px),380px);max-height:none;object-fit:contain;background:#fff}
   html.student-cards-snap .exercise-media p{margin-top:5px;line-height:1.55}
   html.student-cards-snap .exercise-head{margin-bottom:7px}
   html.student-cards-snap .exercise-metrics{margin:7px 0}
@@ -355,7 +302,6 @@ details summary{cursor:pointer}
 .btn-video-discreto:hover,.btn-video-discreto:focus-visible{color:var(--ink);border-color:var(--line);outline:none}
 .exercise-actions{justify-content:flex-start}
 .compact-video{margin:2px 0 8px 49px}
-@media(max-width:640px){.compact-video{margin-left:0}}
 .no-gif-video{text-align:center}
 .no-gif-video p{margin:0 0 8px}
 
@@ -426,12 +372,13 @@ html.student-page .workout-guide .guide-line{margin:2px 0;text-align:left}
 .ex-thumb{flex:0 0 auto;width:72px;height:72px;padding:0;border:1px solid var(--line-soft);border-radius:14px;background:#fff;overflow:hidden;cursor:pointer}
 .ex-thumb img{width:100%;height:100%;object-fit:contain;display:block}
 .ex-thumb-lg{width:112px;height:112px;border-radius:16px}
+.ex-thumb-xl{width:168px;height:168px;border-radius:16px}
 .ex-thumb-empty{display:inline-flex;align-items:center;justify-content:center;background:var(--surface-3);color:var(--muted);font-size:.72rem;font-weight:750;text-align:center;cursor:default}
 .ex-preview{margin-top:12px;padding:12px;border:1px solid var(--line-soft);border-radius:16px;background:var(--surface-2)}
 .library-list{display:grid;gap:8px;margin-top:14px}
 .library-row{padding:8px 10px;border:1px solid var(--line-soft);border-radius:14px;background:var(--surface-2)}
 .library-row .ex-thumb{width:56px;height:56px;border-radius:11px}
-@media(max-width:480px){.ex-thumb{width:60px;height:60px}.ex-thumb-lg{width:92px;height:92px}.library-row .ex-thumb{width:48px;height:48px}}
+@media(max-width:480px){.ex-thumb{width:60px;height:60px}.ex-thumb-lg{width:92px;height:92px}.ex-thumb-xl{width:128px;height:128px}.library-row .ex-thumb{width:48px;height:48px}}
 .assess-report{border:1px solid var(--line-soft);border-radius:16px;background:#2e2e2e;padding:14px;margin:12px 0}
 .assess-report h3{margin:0}
 .assess-report h4{margin:14px 0 6px}
