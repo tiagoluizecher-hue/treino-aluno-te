@@ -50,7 +50,12 @@ const AUTH_LINK_TYPE = AUTH_PARAMS.get("type");
 const AUTH_LINK_ERROR = AUTH_PARAMS.get("error_description") || AUTH_PARAMS.get("error") || "";
 const IS_PASSWORD_LINK = ["recovery", "invite"].includes(AUTH_LINK_TYPE) ||
   Boolean(AUTH_LINK_ERROR && (AUTH_PARAMS.get("error_code") || AUTH_LINK_TYPE));
-const sb = BACKEND ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey) : null;
+/* persistSession/autoRefreshToken explícitos: a sessão do admin fica
+   guardada no aparelho (localStorage), inclusive abrindo o PWA instalado
+   em standalone direto no atalho #/admin — sem pedir login a cada abertura. */
+const sb = BACKEND ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, {
+  auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+}) : null;
 const DEMO_CODE = "";
 const DEMO_KEY = "te_interativo_demo_v1";
 const CURRENT_KEY = "te_interativo_current_session_v1";
@@ -213,6 +218,7 @@ const state = {
     busy: false
   } : null,
   adminNotice: "",
+  adminEmail: "",
   accessCode: sessionStorage.getItem("te_access_code") || "",
   portal: null,
   selectedWorkoutId: null,
@@ -557,7 +563,8 @@ function scrollToFinishCard() {
 }
 
 /* ---------- PWA: instalar na tela inicial ----------
-   Botão discreto na entrada do aluno e no topo do treino. No Android/Chrome
+   Botão discreto na entrada do aluno, no topo do treino, no login do
+   painel e dentro do painel logado. No Android/Chrome
    usa o prompt nativo (beforeinstallprompt); sem prompt (iPhone/Safari ou
    navegador que não oferece), mostra instruções curtas. Já instalado
    (display-mode standalone / navigator.standalone), o botão some. */
@@ -584,7 +591,7 @@ function renderInstallButton() {
     ${state.installHelp ? `<div class="install-help" role="note">
       <p><strong>Android:</strong> toque no menu ⋮ do navegador e em “Instalar app” ou “Adicionar à tela inicial”.</p>
       <p><strong>iPhone:</strong> toque em Compartilhar e depois em “Adicionar à Tela de Início”.</p>
-      <p>Depois é só abrir pelo ícone <strong>Treino TE</strong>, como um aplicativo.</p>
+      <p>Depois é só abrir pelo ícone <strong>Treino TE</strong>, como um aplicativo. No Android, segurar o ícone mostra os atalhos <strong>Painel do Tiago</strong> e <strong>Área do aluno</strong>.</p>
     </div>` : ""}
   </div>`;
 }
@@ -598,9 +605,11 @@ async function installApp() {
     render();
     return;
   }
-  // Sem prompt nativo: alterna as instruções, preservando o código digitado.
+  // Sem prompt nativo: alterna as instruções, preservando o que foi digitado.
   const codeInput = $("#access-code");
   if (codeInput) state.accessCode = codeInput.value;
+  const emailInput = $("#admin-email");
+  if (emailInput) state.adminEmail = emailInput.value;
   state.installHelp = !state.installHelp;
   render();
 }
@@ -923,13 +932,14 @@ function renderAdmin() {
       <h2>${BACKEND ? "Entrar com e-mail e senha" : "Entrar na demonstração"}</h2>
       ${state.adminNotice ? `<p class="small" role="status">${esc(state.adminNotice)}</p>` : ""}
       ${BACKEND ? `
-        <label for="admin-email">E-mail</label><input id="admin-email" type="email" autocomplete="email">
+        <label for="admin-email">E-mail</label><input id="admin-email" type="email" autocomplete="email" value="${esc(state.adminEmail)}">
         <label for="admin-password">Senha</label><input id="admin-password" type="password" autocomplete="current-password">
         <p class="muted small">Use o usuário criado no Supabase Auth e cadastrado na tabela admins.</p>
         <button class="btn red" data-action="admin-login">Entrar</button>`
       : `
         <p>Sem backend conectado, o painel usa os dados locais de demonstração, incluindo sessões registradas neste navegador.</p>
         <button class="btn red" data-action="admin-demo-login">Abrir painel de demonstração</button>`}
+      ${renderInstallButton()}
     </section>`;
   }
   if (!state.adminData) {
@@ -956,7 +966,7 @@ function renderAdmin() {
   <p>${BACKEND ? "Conectado ao Supabase. Atualizações de treino aparecem para o aluno ao entrar novamente; sessões do aluno aparecem aqui." : "Demonstração local: nada aqui sincroniza com outro aparelho."}</p></section>
   <div class="row spread" style="margin:14px 0">
     <span class="badge ${BACKEND ? "green" : "amber"}">${BACKEND ? "Backend conectado" : "Modo demonstração"}</span>
-    <button class="btn ghost small" data-action="admin-logout">Sair do painel</button>
+    <span class="row" style="gap:8px;align-items:flex-start">${renderInstallButton()}<button class="btn ghost small" data-action="admin-logout">Sair do painel</button></span>
   </div>
 
   <div class="admin-layout">
