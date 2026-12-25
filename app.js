@@ -1,0 +1,1659 @@
+"use strict";
+
+/* TE Interativo
+   - Sem config do Supabase: MODO DEMONSTRAÇÃO local (localStorage).
+   - Com config: aluno via RPCs seguras; Tiago via Supabase Auth + RLS admin.
+   A chave usada no navegador é somente a publicável/anon. Nunca service_role. */
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => [...root.querySelectorAll(sel)];
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+}[c]));
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() :
+  "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, (c) => {
+    const r = Math.random() * 16 | 0, v = c === "x" ? r : (r & 0x3 | 0x8);
+    return v.toString(16);
+  }));
+const fmtTime = (seconds) => {
+  seconds = Math.max(0, Math.floor(Number(seconds) || 0));
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), s = seconds % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`
+    : `${m}:${String(s).padStart(2, "0")}`;
+};
+const fmtDate = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", {
+  day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit"
+}) : "—";
+const num = (v, fallback = null) => {
+  if (v === "" || v === null || v === undefined) return fallback;
+  const n = Number(String(v).replace(",", "."));
+  return Number.isFinite(n) ? n : fallback;
+};
+
+const CONFIG = window.TE_CONFIG || {};
+const BACKEND = Boolean(CONFIG.supabaseUrl && CONFIG.supabaseAnonKey && window.supabase);
+const sb = BACKEND ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey) : null;
+const DEMO_CODE = "";
+const DEMO_KEY = "te_interativo_demo_v1";
+const CURRENT_KEY = "te_interativo_current_session_v1";
+const VIEW_KEY = "te_interativo_student_view_v1";
+function initialStudentView() {
+  try {
+    return localStorage.getItem(VIEW_KEY) === "list" ? "list" : "cards";
+  } catch (_) {
+    return "cards";
+  }
+}
+
+const SEED_EXERCISES = [
+  ["20000000-0000-4000-8000-000000000001","SUPINO RETO (BARRA)","PEITO","assets/gifs/supino-reto.gif","https://www.youtube.com/shorts/UHa9U-O09_U"],
+  ["20000000-0000-4000-8000-000000000002","SUPINO INCLINADO (HALTERES)","PEITO","assets/gifs/supino-inclinado-halter.gif","https://www.youtube.com/shorts/ZaNyRjpoki8"],
+  ["20000000-0000-4000-8000-000000000003","ELEVAÇÃO LATERAL","OMBROS","assets/gifs/elevacao-lateral-halter.gif","https://youtube.com/shorts/ot9nwSC1JnA?si=4mM5oSBdFPO_t1Vu"],
+  ["20000000-0000-4000-8000-000000000004","TRÍCEPS CORDA","TRICEPS","assets/gifs/triceps-corda.gif","https://youtube.com/shorts/d_EKUj8tpmc?si=EFWovx2M5swM8Sqy"],
+  ["20000000-0000-4000-8000-000000000005","PUXADA ALTA PRONADA","COSTAS","assets/gifs/puxada-alta.gif","https://youtube.com/shorts/_2MfZAj98tk"],
+  ["20000000-0000-4000-8000-000000000006","REMADA BAIXA NA POLIA","COSTAS","assets/gifs/remada-baixa.gif","https://youtube.com/shorts/mBXL3eytWTg?si=0-7_vZGkn4nxoWzy"],
+  ["20000000-0000-4000-8000-000000000007","ROSCA DIRETA (BARRA W)","BICEPS","assets/gifs/rosca-direta-barra-w.gif","https://www.youtube.com/shorts/dc330H9yN3Y"],
+  ["20000000-0000-4000-8000-000000000008","ROSCA MARTELO","BICEPS","assets/gifs/rosca-martelo.gif","https://www.youtube.com/shorts/0rRpv6o140o"],
+  ["20000000-0000-4000-8000-000000000009","AGACHAMENTO LIVRE","PERNAS","assets/gifs/agachamento-livre.gif","https://youtube.com/shorts/8V2SwkHTLek?si=dXVQ8iucXk6rqTEd"],
+  ["20000000-0000-4000-8000-000000000010","LEG PRESS 45","PERNAS","assets/gifs/leg-press-45.gif","https://youtube.com/shorts/EotSw18oR9w?si=durg5jOqgYWr-wtH"],
+  ["20000000-0000-4000-8000-000000000011","MESA FLEXORA","PERNAS","assets/gifs/mesa-flexora.gif","https://www.youtube.com/shorts/IXg1PQ_5gmw"],
+  ["20000000-0000-4000-8000-000000000012","PANTURRILHA NO LEG 45","PANTURRILHA","assets/gifs/panturrilha-leg-45.gif",null]
+].map(([id,name,muscle_group,gif_url,video_url]) => ({id,name,muscle_group,gif_url,video_url}));
+
+const DAIANE_EXERCISES = [
+  ["20000000-0000-4000-8000-000000000101","AGACHAMENTO SUMÔ","QUADRÍCEPS","assets/gifs/agachamento-sumo.gif","https://www.youtube.com/shorts/Jo1DFefVdrg"],
+  ["20000000-0000-4000-8000-000000000102","CADEIRA ABDUTORA","GLÚTEOS",null,"https://youtube.com/shorts/nabhYLtz8Gg?si=uLdSZYM8tRNLBmQ0"],
+  ["20000000-0000-4000-8000-000000000103","STIFF","POSTERIOR DE COXA","assets/gifs/stiff.gif","https://youtube.com/shorts/ZoUMv0gsgI8?si=ZyplMc5M4SeUoc3t"],
+  ["20000000-0000-4000-8000-000000000104","PANTURRILHA EM PÉ","PANTURRILHA",null,"https://youtu.be/FURGALhnSks?si=V4AJAAOmitjmHx_d"],
+  ["20000000-0000-4000-8000-000000000105","CADEIRA FLEXORA","POSTERIOR DE COXA","assets/gifs/cadeira-flexora.gif","https://youtu.be/9INkrZI0kPA?si=FlQJ4lncpPNzTBde"],
+  ["20000000-0000-4000-8000-000000000106","LEG PRESS 45","QUADRÍCEPS","assets/gifs/leg-press-45.gif","https://youtube.com/shorts/EotSw18oR9w?si=durg5jOqgYWr-wtH"]
+].map(([id,name,muscle_group,gif_url,video_url]) => ({id,name,muscle_group,gif_url,video_url}));
+
+function seedDemoDb() {
+  const studentId = "10000000-0000-4000-8000-000000000001";
+  const daianeId = "10000000-0000-4000-8000-000000000002";
+  const workouts = [
+    {id:"30000000-0000-4000-8000-000000000001",student_id:studentId,name:"Treino A",title:"Peito, ombros e tríceps",microcycle:1,active:true,sort_order:1},
+    {id:"30000000-0000-4000-8000-000000000002",student_id:studentId,name:"Treino B",title:"Costas e bíceps",microcycle:1,active:true,sort_order:2},
+    {id:"30000000-0000-4000-8000-000000000003",student_id:studentId,name:"Treino C",title:"Pernas e panturrilha",microcycle:1,active:true,sort_order:3}
+  ];
+  const rows = [
+    [1,1,4,"8-10",40,90],[1,2,3,"10-12",16,75],[1,3,3,"12-15",8,60],[1,4,3,"10-12",25,60],
+    [2,5,4,"8-10",55,90],[2,6,3,"10-12",45,75],[2,7,3,"8-10",20,60],[2,8,3,"10-12",12,60],
+    [3,9,4,"6-8",60,120],[3,10,3,"10-12",120,90],[3,11,3,"10-12",35,75],[3,12,4,"12-15",80,60]
+  ];
+  /* Microciclo único da Daiane no GEST_TE (relido em 25/12/2026):
+     objetivo, aquecimento e cardio aparecem de forma compacta para ela;
+     o campo mobilidade separado está vazio no GEST_TE (null aqui), então
+     nada de mobilidade é exibido além do aquecimento prescrito. */
+  const daianeWorkout = {id:"30000000-0000-4000-8000-000000000101",student_id:daianeId,name:"Treino A",title:"Pernas",microcycle:1,
+    microcycle_name:"Corretivo de fortalecimento",microcycle_starts_on:"2027-01-04",microcycle_ends_on:"2027-02-12",
+    objective:"Força, resistência, preparação articular",warmup:"Mobilidade de quadril e ombros",
+    cardio_weekly_minutes:100,mobility:null,active:true,sort_order:1};
+  /* biset_group: mesmo número em exercícios consecutivos = bloco com
+     fluxo automático (2 = bi-set, 3 = tri-set, 4+ = superset/circuito;
+     ver nextAfterRpe). null = fora de bloco. O descanso cadastrado de
+     cada exercício é o intervalo até o próximo do bloco (sumô 0s =
+     direto para a abdutora); o do último é o intervalo da volta. */
+  const daianeRows = [
+    [3,"10",0,1,"Bi-set com a cadeira abdutora. PSE alvo 7–8, RIR alvo 2–3."],
+    [3,"12",60,1,"Bi-set com o agachamento sumô. PSE alvo 7–8, RIR alvo 2–3."],
+    [4,"10",60,2,"Bi-set com a panturrilha em pé."],
+    [4,"20",60,2,"Bi-set com o stiff."],
+    [4,"15",60,null,"PSE alvo 7–8."],
+    [4,"12",60,null,null]
+  ];
+  return {
+    version: 2,
+    students: [
+      {id:studentId,name:"Aluno Teste",active:true,access_code:DEMO_CODE},
+      {id:daianeId,name:"Daiane",active:true,access_code:""}
+    ],
+    exercises: structuredClone([...SEED_EXERCISES, ...DAIANE_EXERCISES]),
+    workouts: [...workouts, daianeWorkout],
+    workoutExercises: [
+      ...rows.map(([w,e,sets,reps,load,rest],i) => ({
+        id:`40000000-0000-4000-8000-${String(i+1).padStart(12,"0")}`,
+        workout_id:workouts[w-1].id,
+        exercise_id:SEED_EXERCISES[e-1].id,
+        sets,reps,prescribed_load_kg:load,rest_seconds:rest,biset_group:null,
+        sort_order:(i%4)+1,notes:null
+      })),
+      ...daianeRows.map(([sets,reps,rest,bisetGroup,notes],i) => ({
+        id:`40000000-0000-4000-8000-${String(101+i).padStart(12,"0")}`,
+        workout_id:daianeWorkout.id,
+        exercise_id:DAIANE_EXERCISES[i].id,
+        sets,reps,prescribed_load_kg:null,rest_seconds:rest,biset_group:bisetGroup,
+        sort_order:i+1,notes
+      }))
+    ],
+    sessions: [],
+    setLogs: []
+  };
+}
+
+function loadDemoDb() {
+  try {
+    const raw = localStorage.getItem(DEMO_KEY);
+    if (raw) {
+      const db = JSON.parse(raw);
+      if (db && db.version === 2 && Array.isArray(db.students)) {
+        const seedMedia = new Map([...SEED_EXERCISES, ...DAIANE_EXERCISES].map(e => [e.id, e]));
+        (db.exercises || []).forEach(e => { const seed = seedMedia.get(e.id); if (seed && !e.video_url && seed.video_url) e.video_url = seed.video_url; });
+        /* Bancos locais criados antes do fluxo de bloco não têm
+           biset_group: preenche só onde o campo nem existe (fill-only),
+           sem desfazer um grupo que o Tiago tenha ajustado no painel. */
+        const seedBiset = new Map(seedDemoDb().workoutExercises.map(we => [we.id, we.biset_group]));
+        let migrated = false;
+        (db.workoutExercises || []).forEach(we => {
+          if (we.biset_group === undefined && seedBiset.has(we.id)) {
+            we.biset_group = seedBiset.get(we.id);
+            migrated = true;
+          }
+        });
+        /* Bancos locais anteriores não têm objetivo/aquecimento/cardio
+           nem nome/datas do microciclo: preenche só campo ausente/vazio
+           a partir do seed (fill-only) e troca o título antigo da Daiane,
+           que repetia o nome do microciclo, pelo título atual "Pernas". */
+        const seedWorkouts = new Map(seedDemoDb().workouts.map(w => [w.id, w]));
+        (db.workouts || []).forEach(w => {
+          const seed = seedWorkouts.get(w.id);
+          if (!seed) return;
+          ["microcycle_name","microcycle_starts_on","microcycle_ends_on","objective","warmup","cardio_weekly_minutes","mobility"].forEach(field => {
+            if ((w[field] === undefined || w[field] === null || w[field] === "") && seed[field] !== undefined && seed[field] !== null) {
+              w[field] = seed[field];
+              migrated = true;
+            }
+          });
+          if (w.id === "30000000-0000-4000-8000-000000000101" && w.title === "Pernas — Corretivo de fortalecimento") {
+            w.title = seed.title;
+            migrated = true;
+          }
+        });
+        if (migrated) localStorage.setItem(DEMO_KEY, JSON.stringify(db));
+        return db;
+      }
+    }
+  } catch (_) {}
+  const db = seedDemoDb();
+  localStorage.setItem(DEMO_KEY, JSON.stringify(db));
+  return db;
+}
+let demoDb = BACKEND ? null : loadDemoDb();
+function saveDemoDb() {
+  if (demoDb) localStorage.setItem(DEMO_KEY, JSON.stringify(demoDb));
+}
+
+const state = {
+  route: location.hash.startsWith("#/admin") ? "admin" : "aluno",
+  accessCode: sessionStorage.getItem("te_access_code") || "",
+  portal: null,
+  selectedWorkoutId: null,
+  studentView: initialStudentView(),
+  loadDrafts: {},
+  session: null,
+  sessionStarting: false,
+  summary: null,
+  restEndsAt: null,
+  restTotal: 0,
+  /* Intervalo dentro de bloco (bi/tri/superset/circuito): contado por
+     inteiro, sem botão Pular e sem liberar o próximo início antes do
+     sinal. Fora de bloco, o descanso segue como antes (com Pular). */
+  restLock: false,
+  restTargetName: null,
+  adminUser: null,
+  adminDemo: false,
+  adminData: null,
+  selectedStudentId: null,
+  selectedAdminWorkoutId: null,
+  exerciseGroupFilter: "TODOS",
+  generatedCode: "",
+  busy: false
+};
+
+function toast(message) {
+  const el = $("#toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toast._timer);
+  toast._timer = setTimeout(() => el.classList.remove("show"), 3600);
+}
+
+function shell(content) {
+  return `
+  <header class="topbar"><div class="topbar-inner">
+    <img class="logo" src="assets/logo-te-simbolo.png" alt="Logo TE de Tiago Echer">
+    <div class="brand"><strong>TIAGO ECHER</strong><span>PERSONAL TRAINER</span></div>
+    <nav class="top-actions">
+      <a class="btn ${state.route === "aluno" ? "red" : "ghost"} small" href="#/aluno">Aluno</a>
+      <a class="btn ${state.route === "admin" ? "red" : "ghost"} small" href="#/admin">Painel do Tiago</a>
+    </nav>
+  </div></header>
+  <main class="wrap">
+    ${BACKEND ? "" : `<div class="demo-banner">MODO DEMONSTRAÇÃO LOCAL — sem backend conectado. Os registros ficam só neste navegador e não sincronizam com o Tiago. Código do aluno: <strong>${DEMO_CODE}</strong></div>`}
+    ${content}
+  </main>
+  ${state.restEndsAt ? `<div class="rest"><span>${state.restLock ? "Intervalo" : "Descanso"} <span id="rest-clock">${fmtTime(restRemaining())}</span>${state.restLock && state.restTargetName ? ` · próximo: ${esc(state.restTargetName)}` : ""}</span>${state.restLock ? "" : `<button data-action="skip-rest">Pular</button>`}</div>` : ""}
+  `;
+}
+
+function render() {
+  /* Na visão Cartões, cada exercício vira um bloco que encaixa na tela ao
+     rolar. A classe fica no <html> porque quem rola é a página; na Lista,
+     no painel e no login ela é removida e a rolagem volta a ser normal. */
+  const cardsSnap = state.route === "aluno" && state.studentView === "cards" &&
+    Boolean(state.portal && currentWorkout());
+  document.documentElement.classList.toggle("student-cards-snap", cardsSnap);
+  /* Parágrafos homogêneos valem só para a página do aluno. */
+  document.documentElement.classList.toggle("student-page", state.route === "aluno");
+  $("#app").innerHTML = shell(state.route === "admin" ? renderAdmin() : renderStudent());
+}
+
+function currentWorkout() {
+  return state.portal?.workouts?.find(w => w.id === state.selectedWorkoutId) || state.portal?.workouts?.[0] || null;
+}
+/* Microciclo no topo do aluno: quando o treino traz nome e datas do
+   microciclo (caso da Daiane), eles aparecem no subtítulo; sem esses
+   dados, fica só "Microciclo N" como no piloto. Objetivo, aquecimento
+   e cardio da semana vão numa faixa compacta antes dos exercícios
+   (renderWorkoutGuide), só quando cadastrados. */
+function fmtDay(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+function microcycleLabel(workout) {
+  const name = String(workout?.microcycle_name || "").trim();
+  const start = fmtDay(workout?.microcycle_starts_on);
+  const end = fmtDay(workout?.microcycle_ends_on);
+  if (name) return start && end ? `${name} · ${start} a ${end}` : name;
+  const raw = workout?.microcycle ?? workout?.microcycle_number ??
+    state.portal?.microcycle ?? state.portal?.student?.microcycle;
+  const n = Number(raw);
+  return `Microciclo ${Number.isFinite(n) && n > 0 ? Math.floor(n) : 1}`;
+}
+/* Faixa discreta antes dos exercícios: aquecimento do treino, cardio da
+   semana e objetivo do microciclo, uma linha curta cada, sem card grande.
+   Mobilidade (campo separado) só aparece se estiver preenchida; no
+   treino da Daiane ela está vazia e nada é inventado. Sem nenhum desses
+   dados (piloto), a faixa nem é renderizada. */
+function renderWorkoutGuide(workout) {
+  const warmup = String(workout?.warmup || "").trim();
+  const mobility = String(workout?.mobility || "").trim();
+  const objective = String(workout?.objective || "").trim();
+  const cardio = Number(workout?.cardio_weekly_minutes);
+  const lines = [];
+  if (warmup) lines.push(`<p class="guide-line"><strong>Aquecimento:</strong> ${esc(warmup)}</p>`);
+  if (mobility) lines.push(`<p class="guide-line"><strong>Mobilidade:</strong> ${esc(mobility)}</p>`);
+  if (Number.isFinite(cardio) && cardio > 0) lines.push(`<p class="guide-line"><strong>Cardio da semana:</strong> ${cardio} min semanais</p>`);
+  if (objective) lines.push(`<p class="guide-line"><strong>Objetivo:</strong> ${esc(objective)}</p>`);
+  if (!lines.length) return "";
+  return `<section class="workout-guide" aria-label="Aquecimento, cardio e objetivo do microciclo">${lines.join("")}</section>`;
+}
+function setKey(weId, setNumber) { return `${weId}:${setNumber}`; }
+function getSetState(weId, setNumber) {
+  if (!state.session) return {status:"pending",duration_seconds:null,rpe:null};
+  return state.session.sets[setKey(weId,setNumber)] || {status:"pending",duration_seconds:null,rpe:null};
+}
+/* A execução é sequencial: um único botão por exercício inicia a próxima
+   série pendente e, enquanto ela roda, o mesmo botão conclui essa série.
+   Os estados individuais continuam guardados para tempo/PSE e relatório,
+   mas não viram uma linha/botão para cada série na tela do aluno. */
+function exerciseSetProgress(ex) {
+  const total = Math.max(0, Number(ex?.sets || 0));
+  const states = Array.from({length:total}, (_,i) => getSetState(ex.id, i + 1));
+  const doneCount = states.filter(st => st.status === "done").length;
+  const runningIndex = states.findIndex(st => st.status === "running");
+  const nextIndex = states.findIndex(st => st.status !== "done" && st.status !== "running");
+  return {
+    total,
+    states,
+    doneCount,
+    remainingCount: Math.max(0, total - doneCount),
+    runningNumber: runningIndex >= 0 ? runningIndex + 1 : null,
+    nextNumber: nextIndex >= 0 ? nextIndex + 1 : null,
+    complete: total > 0 && doneCount === total
+  };
+}
+/* BISET-NAV-START — funções puras, sem DOM, testadas em tests/biset-nav.test.mjs.
+   Bloco agrupado = sequência de 2+ exercícios consecutivos com o mesmo
+   biset_group (não nulo): 2 = bi-set, 3 = tri-set, 4+ = superset/circuito.
+   O fluxo é o mesmo para todos. Exercício sozinho com grupo, ou sem grupo,
+   segue o fluxo comum, sem navegação automática. */
+function blockLabelFor(size) {
+  if (size === 2) return "Bi-set";
+  if (size === 3) return "Tri-set";
+  return "Bloco";
+}
+function blockFor(exercises, index) {
+  const list = Array.isArray(exercises) ? exercises : [];
+  const ex = list[index];
+  const group = ex?.biset_group;
+  if (!ex || group === null || group === undefined || group === "") return null;
+  const sameGroup = (e) => e && e.biset_group !== null && e.biset_group !== undefined &&
+    String(e.biset_group) === String(group);
+  let firstIndex = index;
+  while (firstIndex > 0 && sameGroup(list[firstIndex - 1])) firstIndex--;
+  let lastIndex = index;
+  while (lastIndex < list.length - 1 && sameGroup(list[lastIndex + 1])) lastIndex++;
+  const members = list.slice(firstIndex, lastIndex + 1);
+  if (members.length < 2) return null;
+  return {
+    group,
+    members,
+    size: members.length,
+    label: blockLabelFor(members.length),
+    first: members[0],
+    second: members[1],
+    firstIndex,
+    lastIndex,
+    secondIndex: firstIndex + 1,
+    position: index - firstIndex + 1
+  };
+}
+/* Nome antigo mantido: o par de bi-set é o bloco de tamanho 2. */
+const bisetPairFor = blockFor;
+
+/* Decide o que acontece depois que a aluna classifica a PSE de uma série.
+   doneCounts = séries feitas por exercício JÁ incluindo a que acabou.
+   - Dentro do bloco: vai ao próximo exercício do bloco com série pendente
+     (na ordem; ao fechar a volta, retorna ao primeiro pendente do bloco).
+     O intervalo é sempre o descanso cadastrado do exercício que acabou —
+     entre um exercício e outro dentro do bloco e, no último, o intervalo
+     da volta. Quem chama conta esse intervalo e só libera o próximo
+     início quando ele termina (0 = direto, sem espera).
+   - Bloco fechado (todos completos) -> avança ao próximo exercício com
+     série pendente depois do bloco (targetId null se não houver).
+   - Fora de bloco ou ajuste de esforço -> fica onde está (fluxo atual;
+     quem chama não mexe no descanso, que já começou ao concluir).
+   - Só este exercício ainda pendente no bloco (séries em número desigual
+     ou ordem manual): fica neste, com o intervalo dele. */
+function nextAfterRpe(exercises, doneCounts, currentId, options = {}) {
+  const list = Array.isArray(exercises) ? exercises : [];
+  const index = list.findIndex((e) => e.id === currentId);
+  const current = list[index];
+  const stay = (reason, extra = {}) => ({
+    type: "stay", reason, targetId: currentId ?? null,
+    restSeconds: 0, applyRest: false, inBlock: false, inBiset: false,
+    blockComplete: false, pairComplete: false, blockSize: 0, blockLabel: null,
+    ...extra
+  });
+  if (!current) return stay("not-found", { targetId: null });
+  if (options.adjusting) return stay("adjusting");
+  const block = blockFor(list, index);
+  if (!block) return stay("not-in-block");
+  const done = (e) => Math.max(0, Number(doneCounts?.[e.id] || 0));
+  const pending = (e) => done(e) < Math.max(0, Number(e.sets || 0));
+  const restOf = (e) => Math.max(0, Number(e.rest_seconds || 0));
+  const base = {
+    restSeconds: restOf(current), applyRest: true,
+    inBlock: true, inBiset: true,
+    blockSize: block.size, blockLabel: block.label
+  };
+  const pos = block.position - 1;
+  const ordered = [...block.members.slice(pos + 1), ...block.members.slice(0, pos)];
+  const target = ordered.find((e) => pending(e)) || null;
+  if (target) {
+    const wraps = block.members.indexOf(target) < pos;
+    return {
+      ...base,
+      type: wraps ? "block-return" : "block-next",
+      reason: wraps ? "return-to-block-start" : "go-to-next-in-block",
+      targetId: target.id, blockComplete: false, pairComplete: false
+    };
+  }
+  if (pending(current)) {
+    return stay("block-partners-complete", { ...base, targetId: current.id });
+  }
+  const next = list.slice(block.lastIndex + 1).find((e) => pending(e)) || null;
+  return {
+    ...base,
+    type: "advance", reason: "block-complete",
+    targetId: next ? next.id : null, blockComplete: true, pairComplete: true
+  };
+}
+/* BISET-NAV-END */
+
+function renderSetControl(ex, compact = false) {
+  const progress = exerciseSetProgress(ex);
+  const status = progress.total === 0
+    ? "Sem séries prescritas"
+    : progress.complete
+      ? "Exercício concluído"
+      : progress.runningNumber
+        ? `Fazendo série ${progress.runningNumber} de ${progress.total}`
+        : `Próxima série ${progress.nextNumber} de ${progress.total}`;
+  const detail = progress.total === 0
+    ? "Fale com o Tiago se faltar a prescrição."
+    : `${progress.doneCount} ${progress.doneCount === 1 ? "feita" : "feitas"} · ${progress.remainingCount} ${progress.remainingCount === 1 ? "restante" : "restantes"}`;
+  const percent = progress.total ? Math.round(progress.doneCount / progress.total * 100) : 0;
+  const button = progress.complete || progress.total === 0
+    ? `<button type="button" class="btn ${progress.complete ? "green" : "ghost"} set-control-button" disabled>${progress.complete ? "✓ Séries concluídas" : "Sem séries"}</button>`
+    : progress.runningNumber
+      ? `<button type="button" class="btn red set-control-button" data-action="finish-set" data-we="${ex.id}" aria-label="Concluir série ${progress.runningNumber} de ${esc(ex.name)}">Concluir série</button>`
+      : restLocked()
+        ? `<button type="button" class="btn ghost set-control-button" disabled aria-label="Aguardando o intervalo terminar para iniciar a série ${progress.nextNumber} de ${esc(ex.name)}">Aguardando intervalo</button>`
+        : `<button type="button" class="btn set-control-button" data-action="start-set" data-we="${ex.id}" aria-label="Iniciar série ${progress.nextNumber} de ${esc(ex.name)}">Iniciar série</button>`;
+  /* Correções discretas, iguais às do portal: cancelar a série em andamento,
+     ajustar o esforço da última feita ou desfazê-la se o toque foi engano.
+     Sem isso, um toque errado sujaria tempo e PSE que o Tiago usa nos cálculos. */
+  const lastDoneIndex = progress.states.map((st,i)=>st.status==="done"?i:-1)
+    .reduce((a,b)=>Math.max(a,b),-1);
+  const lastDone = lastDoneIndex >= 0 ? progress.states[lastDoneIndex] : null;
+  const extra = !state.session ? ""
+    : progress.runningNumber
+      ? `<div class="set-extra"><button type="button" class="btn-texto" data-action="cancel-set" data-we="${ex.id}" aria-label="Cancelar série ${progress.runningNumber} de ${esc(ex.name)}">Cancelar série</button></div>`
+      : lastDone
+        ? `<div class="set-extra"><span>Série ${lastDoneIndex+1} feita</span><button type="button" class="btn-texto" data-action="adjust-rpe" data-we="${ex.id}" data-set="${lastDoneIndex+1}" aria-label="${lastDone.rpe == null ? "Informar" : "Ajustar"} a percepção de esforço da série ${lastDoneIndex+1} de ${esc(ex.name)}">${lastDone.rpe == null ? "Informar esforço" : "Ajustar esforço"}</button><button type="button" class="btn-texto" data-action="undo-set" data-we="${ex.id}" data-set="${lastDoneIndex+1}" aria-label="Desfazer série ${lastDoneIndex+1} de ${esc(ex.name)}">Desfazer</button></div>`
+        : "";
+  return `<div class="set-control ${compact ? "compact" : ""} ${progress.runningNumber ? "running" : ""} ${progress.complete ? "done" : ""}" aria-label="Progresso das séries de ${esc(ex.name)}">
+    <div class="set-progress-copy">
+      <strong>${status}</strong>
+      <span>${detail}</span>
+    </div>
+    <div class="set-progress" role="progressbar" aria-label="${progress.doneCount} de ${progress.total} séries feitas" aria-valuemin="0" aria-valuemax="${progress.total}" aria-valuenow="${progress.doneCount}">
+      <div style="width:${percent}%"></div>
+    </div>
+    ${button}
+    ${extra}
+  </div>`;
+}
+function sessionElapsed() {
+  if (!state.session) return 0;
+  const end = state.session.pausedAt || Date.now();
+  return Math.max(0, Math.floor((end - state.session.startedAtEpoch - state.session.pausedTotalMs) / 1000));
+}
+function restRemaining() {
+  return state.restEndsAt ? Math.max(0, Math.ceil((state.restEndsAt - Date.now()) / 1000)) : 0;
+}
+function saveCurrentSession() {
+  if (state.session && state.portal) {
+    localStorage.setItem(CURRENT_KEY, JSON.stringify({
+      studentId: state.portal.student.id,
+      session: state.session
+    }));
+  } else {
+    localStorage.removeItem(CURRENT_KEY);
+  }
+}
+function restoreCurrentSession() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(CURRENT_KEY) || "null");
+    if (saved && state.portal && saved.studentId === state.portal.student.id &&
+        state.portal.workouts.some(w => w.id === saved.session.workoutId)) {
+      state.session = saved.session;
+      state.selectedWorkoutId = saved.session.workoutId;
+      /* Intervalo em contagem sobrevive ao recarregamento, com a trava. */
+      const rest = saved.session.rest;
+      if (rest && rest.endsAt > Date.now()) {
+        state.restEndsAt = rest.endsAt;
+        state.restTotal = rest.total || 0;
+        state.restLock = Boolean(rest.lock);
+        state.restTargetName = rest.targetName || null;
+      } else if (rest) {
+        delete state.session.rest;
+      }
+    }
+  } catch (_) {}
+}
+
+/* Rolagem/foco automáticos do bloco: depois da PSE a tela vai sozinha ao
+   exercício certo, na Lista e nos Cartões (com GIF), sem toque extra de
+   navegação. O botão "Iniciar série" do destino recebe o foco (sem rolar
+   de novo) para a próxima ação estar pronta; se a aluna já tocou em outra
+   coisa nesse meio-tempo, o foco não é roubado. */
+function scrollToExercise(weId) {
+  requestAnimationFrame(() => {
+    const el = document.getElementById(state.studentView === "list" ? `list-exercise-${weId}` : `exercise-${weId}`)
+      || document.getElementById(`exercise-${weId}`)
+      || document.getElementById(`list-exercise-${weId}`);
+    if (!el) return;
+    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    el.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+    const btn = el.querySelector('[data-action="start-set"]');
+    if (btn) {
+      setTimeout(() => {
+        if (!document.activeElement || document.activeElement === document.body) {
+          btn.focus({ preventScroll: true });
+        }
+      }, reduced ? 0 : 450);
+    }
+  });
+}
+function scrollToFinishCard() {
+  requestAnimationFrame(() => {
+    const reduced = Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches);
+    document.querySelector(".finish-card")
+      ?.scrollIntoView({ behavior: reduced ? "auto" : "smooth", block: "start" });
+  });
+}
+
+function renderStudent() {
+  if (!state.portal) {
+    return `
+    <section class="hero">
+      <h1>Seu treino, suas cargas, seu progresso.</h1>
+      <p>Entre com o código entregue pelo Tiago para ver o treino e ajustar as cargas.</p>
+    </section>
+    <section class="card" style="max-width:560px;margin:22px auto">
+      <h2>Entrar como aluno</h2>
+      <label for="access-code">Código de acesso</label>
+      <input id="access-code" autocomplete="one-time-code" autocapitalize="characters"
+             placeholder="${BACKEND ? "TE-XXXX-XXXX" : DEMO_CODE}" value="${esc(state.accessCode)}">
+      <p class="muted small">O código identifica somente o seu treino. Não compartilhe com outras pessoas.</p>
+      <button class="btn red" data-action="student-login" ${state.busy ? "disabled" : ""}>Entrar no meu treino</button>
+    </section>`;
+  }
+
+  const workout = currentWorkout();
+  if (!workout) {
+    return `<section class="card"><h2>Olá, ${esc(state.portal.student.name)}</h2>
+      <p>Ainda não há treino ativo para você. Fale com o Tiago.</p>
+      <button class="btn ghost" data-action="student-logout">Sair</button></section>`;
+  }
+  state.selectedWorkoutId = workout.id;
+  const totalSets = workout.exercises.reduce((a,e) => a + Number(e.sets || 0), 0);
+  const doneSets = state.session && state.session.workoutId === workout.id
+    ? Object.values(state.session.sets).filter(s => s.status === "done").length : 0;
+  const inSession = state.session && state.session.workoutId === workout.id;
+  const paused = Boolean(state.session?.pausedAt);
+
+  return `
+  <section class="hero">
+    <h1>Olá, ${esc(state.portal.student.name)}</h1>
+    <p class="hero-subtitle"><span class="microcycle-label">${esc(microcycleLabel(workout))}</span><span>${esc(workout.name)}${workout.title ? ` — ${esc(workout.title)}` : ""}</span></p>
+  </section>
+
+  <div class="row spread student-workout-row">
+    <div class="tabs student-workout-tabs" role="tablist" aria-label="Treinos do microciclo">
+      ${state.portal.workouts.map(w => `<button class="tab ${w.id === workout.id ? "active" : ""}" data-action="select-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}
+    </div>
+    <button class="btn ghost small" data-action="student-logout">Sair</button>
+  </div>
+
+  <section class="student-sticky-header" aria-label="Cabeçalho do treino">
+    <div class="student-sticky-main">
+      <div class="student-identity">
+        <strong>${esc(state.portal.student.name)}</strong>
+        <span>${esc(microcycleLabel(workout))} · ${esc(workout.name)}${workout.title ? ` — ${esc(workout.title)}` : ""}</span>
+      </div>
+      <div class="view-toggle" role="group" aria-label="Forma de visualização do treino">
+        <button type="button" class="${state.studentView === "list" ? "active" : ""}"
+                data-action="set-student-view" data-view="list"
+                aria-pressed="${state.studentView === "list"}"><span aria-hidden="true">☰</span> Lista</button>
+        <button type="button" class="${state.studentView === "cards" ? "active" : ""}"
+                data-action="set-student-view" data-view="cards"
+                aria-pressed="${state.studentView === "cards"}"><span aria-hidden="true">▦</span> Cartões</button>
+      </div>
+    </div>
+    <div class="sessionbar">
+      <div style="min-width:170px;flex:1">
+        <div class="row spread small"><span>${doneSets} de ${totalSets} séries</span><span>${totalSets ? Math.round(doneSets/totalSets*100) : 0}%</span></div>
+        <div class="progress"><div style="width:${totalSets ? doneSets/totalSets*100 : 0}%"></div></div>
+      </div>
+      ${inSession
+        ? paused
+          ? `<button class="btn green small" data-action="resume-session">Continuar</button>`
+          : `<button class="btn light small" data-action="pause-session">Pausar</button>`
+        : ""}
+    </div>
+  </section>
+
+  ${renderWorkoutGuide(workout)}
+
+  ${state.studentView === "list"
+    ? renderExerciseList(workout)
+    : `<section class="exercise-blocks" aria-label="Exercícios do treino, um bloco por exercício">
+        ${workout.exercises.map((ex, idx) => renderExercise(ex, idx)).join("")}
+      </section>`}
+
+  <section class="card finish-card student-snap-block">
+    <h2>Finalizar sessão</h2>
+    <label>Percepção de esforço da sessão (PSE 0–10)</label>
+    <div class="rpe" id="session-rpe">
+      ${Array.from({length:11},(_,n)=>`<button data-action="session-rpe" data-value="${n}" class="${state.session?.sessionRpe === n ? "selected" : ""}">${n}</button>`).join("")}
+    </div>
+    <label for="session-comment">Comentário para o Tiago</label>
+    <textarea id="session-comment" placeholder="Ex.: senti o ombro no supino, carga leve na última série...">${esc(state.session?.comment || "")}</textarea>
+    <div class="row" style="margin-top:14px">
+      <button class="btn red" data-action="finish-session" ${!inSession ? "disabled" : ""}>Finalizar e registrar</button>
+      ${inSession ? `<button class="btn ghost" data-action="discard-session">Descartar sessão atual</button>` : ""}
+    </div>
+    <p class="muted small">${BACKEND ? "Ao finalizar, tempos, cargas, PSE e comentário são gravados no banco e aparecem no painel do Tiago." : "Na demonstração, o registro fica salvo neste navegador e aparece no painel do Tiago em modo demonstração."}</p>
+  </section>
+  ${state.summary ? renderSummary(state.summary) : ""}
+  ${renderSetRpeModal()}`;
+}
+
+/* Botão de vídeo discreto: pequeno, sem vermelho em destaque, integrado
+   à linha do exercício. Ação principal é navegação direta ao YouTube:
+   âncora comum com target="_top" (sai do iframe/webview para a página
+   inteira), sem JavaScript interceptando o toque. O player embutido
+   falhou no aparelho real (embed bloqueado/não reproduz), então não é
+   mais o caminho principal. A sessão é salva no clique (open-video)
+   e restaurada ao voltar, sem perder o progresso. */
+function videoButton(ex, cls="btn-video-discreto") {
+  if (!ex.video_url) return "";
+  return `<a class="${cls}" href="${esc(ex.video_url)}" target="_top" rel="noopener" data-action="open-video" aria-label="Ver vídeo de execução de ${esc(ex.name)} no YouTube">▶ Ver vídeo</a>`;
+}
+
+function renderExerciseList(workout) {
+  return `<section class="card exercise-list-card" aria-label="Lista compacta de exercícios">
+    <div class="exercise-list-head">
+      <div>
+        <h2>Exercícios do treino</h2>
+        <p class="small muted">Veja a ficha de forma compacta, execute as séries por aqui ou toque em Detalhes para abrir o cartão com GIF e ajuste de carga.</p>
+      </div>
+      <span class="badge">${workout.exercises.length} exercícios</span>
+    </div>
+    <div class="compact-list" role="list">
+      ${workout.exercises.map((ex, idx) => {
+        const progress = exerciseSetProgress(ex);
+        const pair = blockFor(workout.exercises, idx);
+        const isNext = state.session?.focusWeId === ex.id;
+        return `<article class="compact-exercise ${progress.complete ? "done" : ""} ${progress.runningNumber ? "running" : ""} ${isNext ? "biset-next" : ""}" id="list-exercise-${ex.id}" role="listitem">
+          <div class="compact-main">
+            <span class="compact-number" aria-hidden="true">${idx + 1}</span>
+            <div class="compact-title">
+              <button type="button" data-action="open-exercise-detail" data-we="${ex.id}">${esc(ex.name)}</button>
+              <span>${esc(ex.muscle_group)}${pair ? ` · <span class="badge red">${pair.label} ${pair.position} de ${pair.size}</span>` : ""}</span>
+            </div>
+            <button type="button" class="btn ghost small compact-details" data-action="open-exercise-detail" data-we="${ex.id}">Detalhes</button>
+          </div>
+          <div class="compact-metrics" aria-label="Séries, repetições, intervalo e carga">
+            <div><span>Séries</span><strong>${ex.sets}</strong></div>
+            <div><span>Reps</span><strong>${esc(ex.reps)}</strong></div>
+            <div><span>Intervalo</span><strong>${fmtTime(ex.rest_seconds)}</strong></div>
+            <div><span>Carga</span><strong>${esc(state.session?.loads?.[ex.id] ?? state.loadDrafts[ex.id] ?? ex.prescribed_load_kg ?? "—")} kg</strong></div>
+          </div>
+          ${ex.video_url ? `<div class="exercise-actions compact-video">${videoButton(ex)}</div>` : (!ex.gif_url ? `<p class="small muted">Sem GIF neste exercício</p>` : "")}
+          ${renderSetControl(ex, true)}
+        </article>`;
+      }).join("")}
+    </div>
+  </section>`;
+}
+
+function renderExercise(ex, idx) {
+  const load = state.session?.loads?.[ex.id] ?? state.loadDrafts[ex.id] ?? ex.prescribed_load_kg ?? "";
+  const progress = exerciseSetProgress(ex);
+  const pair = blockFor(currentWorkout()?.exercises || [], idx);
+  const isNext = state.session?.focusWeId === ex.id;
+
+  return `<article class="card exercise ${progress.complete ? "done" : ""} ${progress.runningNumber ? "running" : ""} ${isNext ? "biset-next" : ""}" id="exercise-${ex.id}">
+    <div class="exercise-media">
+      ${ex.gif_url ? `<img src="${esc(ex.gif_url)}" alt="GIF de ${esc(ex.name)}" data-action="zoom-gif" data-src="${esc(ex.gif_url)}" data-name="${esc(ex.name)}">` : (ex.video_url ? `<div class="card no-gif-video"><p class="small muted">Sem GIF neste exercício</p>${videoButton(ex)}</div>` : `<div class="card">Sem GIF neste exercício</div>`)}
+      ${ex.gif_url || ex.video_url ? `<p class="small muted media-hint">${ex.gif_url ? `Toque no <span class="inline-chip chip-gif">GIF</span> para ampliar` : ""}${ex.gif_url && ex.video_url ? " ou em " : ex.video_url ? "Toque em " : ""}${ex.video_url ? `<span class="inline-chip chip-video">▶ Ver vídeo</span> para assistir à execução` : ""}.</p>` : ""}
+    </div>
+    <div>
+      <div class="exercise-head">
+        <div class="badges"><span class="badge">Exercício ${idx + 1}</span><span class="badge">${esc(ex.muscle_group)}</span>${pair ? `<span class="badge red">${pair.label} ${pair.position} de ${pair.size}</span>` : ""}</div>
+        <h3>${esc(ex.name)}</h3>
+      </div>
+      <div class="exercise-metrics" aria-label="Séries, repetições, intervalo e carga">
+        <div class="metric-item"><span>Séries</span><strong>${ex.sets}</strong></div>
+        <div class="metric-item"><span>Reps</span><strong>${esc(ex.reps)}</strong></div>
+        <div class="metric-item"><span>Intervalo</span><strong>${fmtTime(ex.rest_seconds)}</strong></div>
+        <div class="metric-item metric-load">
+          <label for="load-${ex.id}">Carga (kg)</label>
+          <div class="loadbox compact-loadbox">
+            <button type="button" class="stepper" data-action="load-step" data-we="${ex.id}" data-step="-2.5" aria-label="Diminuir carga de ${esc(ex.name)}">−</button>
+            <input id="load-${ex.id}" inputmode="decimal" data-load-input="${ex.id}" value="${esc(load)}" aria-label="Carga usada em kg de ${esc(ex.name)}"${ex.prescribed_load_kg !== null && ex.prescribed_load_kg !== undefined ? ` title="Carga prescrita: ${esc(ex.prescribed_load_kg)} kg"` : ""}>
+            <button type="button" class="stepper" data-action="load-step" data-we="${ex.id}" data-step="2.5" aria-label="Aumentar carga de ${esc(ex.name)}">+</button>
+          </div>
+          ${ex.prescribed_load_kg !== null && ex.prescribed_load_kg !== undefined && String(load) !== String(ex.prescribed_load_kg) ? `<small class="prescribed-load">prescrita: ${esc(ex.prescribed_load_kg)} kg</small>` : ""}
+        </div>
+      </div>
+      ${ex.notes ? `<div class="exercise-notes"><p>${esc(ex.notes)}</p></div>` : ""}
+      ${ex.video_url && ex.gif_url ? `<div class="exercise-actions">${videoButton(ex)}</div>` : ""}
+      ${renderSetControl(ex)}
+    </div>
+  </article>`;
+}
+
+function renderSetRpeModal() {
+  const pending = state.session?.pendingRpe;
+  if (!pending) return "";
+  return `<div class="modal-back rpe-back" role="dialog" aria-modal="true" aria-labelledby="set-rpe-title">
+    <div class="modal rpe-modal">
+      <span class="badge red">${pending.adjusting ? "Ajustar esforço" : "Série concluída"}</span>
+      <h2 id="set-rpe-title">Como foi o esforço?</h2>
+      <p>${esc(pending.exerciseName)} — série ${pending.setNumber}. Toque em um número de 0 a 10.</p>
+      <div class="rpe rpe-large">
+        ${Array.from({length:11},(_,r)=>
+          `<button data-action="set-rpe" data-we="${pending.weId}" data-set="${pending.setNumber}" data-value="${r}" aria-label="Percepção de esforço ${r}">${r}</button>`
+        ).join("")}
+      </div>
+      <div class="rpe-scale small muted"><span>0 = muito leve</span><span>10 = esforço máximo</span></div>
+      ${pending.adjusting ? `<button type="button" class="btn ghost small" data-action="close-rpe">Manter como está</button>` : ""}
+    </div>
+  </div>`;
+}
+
+function renderSummary(summary) {
+  return `<section class="summary student-snap-block" id="summary">
+    <h2>Resumo da sessão</h2>
+    <div class="grid two">
+      <div class="card"><strong>Tempo total</strong><div class="clock">${fmtTime(summary.total_seconds)}</div></div>
+      <div class="card"><strong>PSE da sessão</strong><div class="clock">${summary.session_rpe ?? "—"}/10</div></div>
+    </div>
+    <p>${summary.doneSets} séries concluídas em ${esc(summary.workoutName)}.</p>
+    ${summary.comment ? `<p><strong>Comentário:</strong> ${esc(summary.comment)}</p>` : ""}
+    <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead>
+    <tbody>${summary.rows.map(r=>`<tr><td>${esc(r.exercise)}</td><td>${r.set}</td><td>${r.load ?? "—"} kg</td><td>${fmtTime(r.duration)}</td><td>${r.rpe ?? "—"}</td></tr>`).join("")}</tbody></table></div>
+  </section>`;
+}
+
+function adminLoggedIn() { return BACKEND ? Boolean(state.adminUser) : state.adminDemo; }
+
+function renderAdmin() {
+  if (!adminLoggedIn()) {
+    return `
+    <section class="hero"><h1>Painel do Tiago</h1>
+    <p>Alunos, códigos de acesso, treinos e sessões registradas com cargas, tempos, PSE e comentários.</p></section>
+    <section class="card" style="max-width:560px;margin:22px auto">
+      <h2>${BACKEND ? "Entrar com e-mail e senha" : "Entrar na demonstração"}</h2>
+      ${BACKEND ? `
+        <label for="admin-email">E-mail</label><input id="admin-email" type="email" autocomplete="email">
+        <label for="admin-password">Senha</label><input id="admin-password" type="password" autocomplete="current-password">
+        <p class="muted small">Use o usuário criado no Supabase Auth e cadastrado na tabela admins.</p>
+        <button class="btn red" data-action="admin-login">Entrar</button>`
+      : `
+        <p>Sem backend conectado, o painel usa os dados locais de demonstração, incluindo sessões registradas neste navegador.</p>
+        <button class="btn red" data-action="admin-demo-login">Abrir painel de demonstração</button>`}
+    </section>`;
+  }
+  if (!state.adminData) {
+    return `<section class="card"><h2>Carregando painel...</h2><p class="muted">Buscando alunos, biblioteca, treinos e sessões.</p></section>`;
+  }
+
+  const d = state.adminData;
+  const student = d.students.find(s => s.id === state.selectedStudentId) || d.students[0];
+  if (student) state.selectedStudentId = student.id;
+  const studentWorkouts = student ? d.workouts.filter(w => w.student_id === student.id)
+    .sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)) : [];
+  const workout = studentWorkouts.find(w => w.id === state.selectedAdminWorkoutId) || studentWorkouts[0];
+  if (workout) state.selectedAdminWorkoutId = workout.id;
+  const workoutExercises = workout ? d.workoutExercises.filter(we => we.workout_id === workout.id)
+    .sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)) : [];
+  const exerciseById = Object.fromEntries(d.exercises.map(e=>[e.id,e]));
+  const groups = ["TODOS", ...new Set(d.exercises.map(e=>e.muscle_group))].sort();
+  const library = d.exercises.filter(e => state.exerciseGroupFilter === "TODOS" || e.muscle_group === state.exerciseGroupFilter);
+  const sessions = student ? d.sessions.filter(s => s.student_id === student.id)
+    .sort((a,b)=>new Date(b.started_at)-new Date(a.started_at)) : [];
+
+  return `
+  <section class="hero"><h1>Painel do Tiago</h1>
+  <p>${BACKEND ? "Conectado ao Supabase. Atualizações de treino aparecem para o aluno ao entrar novamente; sessões do aluno aparecem aqui." : "Demonstração local: nada aqui sincroniza com outro aparelho."}</p></section>
+  <div class="row spread" style="margin:14px 0">
+    <span class="badge ${BACKEND ? "green" : "amber"}">${BACKEND ? "Backend conectado" : "Modo demonstração"}</span>
+    <button class="btn ghost small" data-action="admin-logout">Sair do painel</button>
+  </div>
+
+  <div class="admin-layout">
+    <aside>
+      <section class="card">
+        <h2>Alunos</h2>
+        ${d.students.map(s=>`<button class="list-item ${student?.id===s.id?"active":""}" data-action="select-student" data-id="${s.id}">
+          <strong>${esc(s.name)}</strong><br><span class="badge ${s.active?"green":""}">${s.active?"Ativo":"Inativo"}</span>
+        </button>`).join("") || "<p>Nenhum aluno.</p>"}
+        <label for="new-student-name">Novo aluno</label>
+        <input id="new-student-name" placeholder="Nome do aluno">
+        <button class="btn red" data-action="create-student" style="margin-top:10px">Criar e gerar código</button>
+        ${state.generatedCode ? `<p><strong>Código gerado — entregue ao aluno e guarde agora:</strong></p><div class="codebox">${esc(state.generatedCode)}</div><p class="small muted">Ele não fica visível depois; se perder, gere outro.</p>` : ""}
+      </section>
+
+      ${student ? `<section class="card">
+        <h2>${esc(student.name)}</h2>
+        <div class="row">
+          <button class="btn ghost small" data-action="rotate-code" data-id="${student.id}">Gerar novo código</button>
+          <button class="btn light small" data-action="toggle-student" data-id="${student.id}">${student.active ? "Desativar" : "Ativar"}</button>
+        </div>
+        <p class="small muted">Gerar novo código invalida o anterior imediatamente.</p>
+      </section>` : ""}
+    </aside>
+
+    <div>
+      <section class="card">
+        <div class="row spread"><h2>Treinos do aluno</h2>
+        <button class="btn red small" data-action="create-workout">Novo treino</button></div>
+        <div class="tabs">${studentWorkouts.map(w=>`<button class="tab ${workout?.id===w.id?"active":""}" data-action="select-admin-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}</div>
+        ${workout ? `
+          <div class="grid two">
+            <div><label>Nome</label><input data-workout-field="name" value="${esc(workout.name)}"></div>
+            <div><label>Título</label><input data-workout-field="title" value="${esc(workout.title || "")}"></div>
+            <div><label>Microciclo (nome)</label><input data-workout-field="microcycle_name" value="${esc(workout.microcycle_name || "")}" placeholder="Ex.: Corretivo de fortalecimento"></div>
+            <div><label>Microciclo — início</label><input type="date" data-workout-field="microcycle_starts_on" value="${esc(String(workout.microcycle_starts_on || "").slice(0,10))}"></div>
+            <div><label>Microciclo — fim</label><input type="date" data-workout-field="microcycle_ends_on" value="${esc(String(workout.microcycle_ends_on || "").slice(0,10))}"></div>
+            <div><label>Objetivo</label><input data-workout-field="objective" value="${esc(workout.objective || "")}"></div>
+            <div><label>Aquecimento</label><input data-workout-field="warmup" value="${esc(workout.warmup || "")}"></div>
+            <div><label>Cardio semanal (min)</label><input type="number" min="0" step="5" data-workout-field="cardio_weekly_minutes" value="${workout.cardio_weekly_minutes ?? ""}" placeholder="—"></div>
+            <div><label>Mobilidade</label><input data-workout-field="mobility" value="${esc(workout.mobility || "")}" placeholder="Vazio = não aparece para o aluno"></div>
+          </div>
+          <h3>Exercícios</h3>
+          ${workoutExercises.map((we,i)=>{
+            const ex = exerciseById[we.exercise_id] || {};
+            return `<div class="card" style="box-shadow:none">
+              <div class="row spread"><strong>${i+1}. ${esc(ex.name || "Exercício removido")}</strong>
+              <span class="badge">${esc(ex.muscle_group || "")}</span></div>
+              <div class="inline-fields">
+                <div><label>Séries</label><input type="number" min="1" max="20" data-we-field="sets" data-id="${we.id}" value="${we.sets}"></div>
+                <div><label>Reps</label><input data-we-field="reps" data-id="${we.id}" value="${esc(we.reps)}"></div>
+                <div><label>Carga kg</label><input type="number" step="0.5" min="0" data-we-field="prescribed_load_kg" data-id="${we.id}" value="${we.prescribed_load_kg ?? ""}"></div>
+                <div><label>Descanso s</label><input type="number" min="0" step="5" data-we-field="rest_seconds" data-id="${we.id}" value="${we.rest_seconds}"></div>
+                <div><label>Ordem</label><input type="number" data-we-field="sort_order" data-id="${we.id}" value="${we.sort_order}"></div>
+                <div><label>Bloco (grupo)</label><input type="number" min="1" step="1" data-we-field="biset_group" data-id="${we.id}" value="${we.biset_group ?? ""}" placeholder="—" title="Mesmo número em exercícios seguidos = bloco com fluxo automático: 2 = bi-set, 3 = tri-set, 4+ = superset/circuito. Vazio = fora de bloco."></div>
+              </div>
+              <button class="btn light small" data-action="remove-workout-exercise" data-id="${we.id}" style="margin-top:10px">Remover do treino</button>
+            </div>`;
+          }).join("") || "<p>Nenhum exercício neste treino.</p>"}
+
+          <h3>Adicionar da biblioteca</h3>
+          <div class="grid two">
+            <div><label>Grupamento</label><select id="library-group">
+              ${groups.map(g=>`<option ${g===state.exerciseGroupFilter?"selected":""}>${esc(g)}</option>`).join("")}
+            </select></div>
+            <div><label>Exercício</label><select id="library-exercise">
+              ${library.map(e=>`<option value="${e.id}">${esc(e.name)} (${esc(e.muscle_group)})</option>`).join("")}
+            </select></div>
+          </div>
+          <button class="btn" data-action="add-workout-exercise" style="margin-top:12px">Adicionar ao treino</button>
+        ` : "<p>Crie o primeiro treino deste aluno.</p>"}
+      </section>
+
+      <section class="card">
+        <h2>Biblioteca de exercícios</h2>
+        <p class="muted small">${d.exercises.length} exercícios cadastrados. Para importar a biblioteca completa depois, os GIFs podem ficar como arquivos do site ou URLs públicas.</p>
+        <div class="grid two">
+          <div><label>Nome</label><input id="new-ex-name"></div>
+          <div><label>Grupo</label><input id="new-ex-group" placeholder="PEITO"></div>
+          <div><label>URL do GIF</label><input id="new-ex-gif" placeholder="assets/gifs/... ou https://..."></div>
+          <div><label>URL do vídeo</label><input id="new-ex-video" placeholder="https://..."></div>
+        </div>
+        <button class="btn ghost" data-action="create-exercise" style="margin-top:12px">Cadastrar exercício</button>
+      </section>
+
+      <section class="card">
+        <h2>Sessões registradas</h2>
+        ${sessions.length ? sessions.map(s=>{
+          const w = d.workouts.find(x=>x.id===s.workout_id);
+          const logs = d.setLogs.filter(l=>l.session_id===s.id);
+          return `<details class="card" style="box-shadow:none">
+            <summary><strong>${esc(w?.name || "Treino")}</strong> — ${fmtDate(s.started_at)}
+              <span class="badge">${fmtTime(s.total_seconds || 0)}</span>
+              <span class="badge">PSE ${s.session_rpe ?? "—"}</span>
+              <span class="badge">${logs.length} séries</span></summary>
+            ${s.comment ? `<p><strong>Comentário:</strong> ${esc(s.comment)}</p>` : ""}
+            <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead><tbody>
+            ${logs.sort((a,b)=>a.set_number-b.set_number).map(l=>{
+              const we = d.workoutExercises.find(x=>x.id===l.workout_exercise_id);
+              const ex = we ? exerciseById[we.exercise_id] : null;
+              return `<tr><td>${esc(ex?.name || "Exercício")}</td><td>${l.set_number}</td><td>${l.load_kg ?? "—"} kg</td><td>${fmtTime(l.duration_seconds || 0)}</td><td>${l.rpe ?? "—"}</td></tr>`;
+            }).join("")}
+            </tbody></table></div>
+          </details>`;
+        }).join("") : "<p>Nenhuma sessão registrada para este aluno ainda.</p>"}
+      </section>
+    </div>
+  </div>`;
+}
+
+/* ---------- Dados: demonstração e backend ---------- */
+function portalFromDemo(code) {
+  const student = demoDb.students.find(s => s.active && s.access_code === code);
+  if (!student) throw new Error("Código inválido ou aluno inativo.");
+  const exById = Object.fromEntries(demoDb.exercises.map(e=>[e.id,e]));
+  return {
+    student: {id:student.id,name:student.name},
+    workouts: demoDb.workouts.filter(w=>w.student_id===student.id && w.active)
+      .sort((a,b)=>a.sort_order-b.sort_order)
+      .map(w=>({...w,exercises:demoDb.workoutExercises.filter(we=>we.workout_id===w.id)
+        .sort((a,b)=>a.sort_order-b.sort_order)
+        .map(we=>({...we,...exById[we.exercise_id],id:we.id,exercise_id:we.exercise_id}))}))
+  };
+}
+
+async function loadAdminData() {
+  if (!BACKEND) {
+    state.adminData = {
+      students: demoDb.students.map(({access_code, ...s}) => s),
+      exercises: demoDb.exercises,
+      workouts: demoDb.workouts,
+      workoutExercises: demoDb.workoutExercises,
+      sessions: demoDb.sessions,
+      setLogs: demoDb.setLogs
+    };
+    return;
+  }
+  const queries = [
+    sb.from("students").select("id,name,active,created_at").order("name"),
+    sb.from("exercises").select("id,name,muscle_group,gif_url,video_url").order("muscle_group").order("name"),
+    sb.from("workouts").select("id,student_id,name,title,active,sort_order,microcycle_name,microcycle_starts_on,microcycle_ends_on,objective,warmup,cardio_weekly_minutes,mobility").order("sort_order"),
+    sb.from("workout_exercises").select("id,workout_id,exercise_id,sets,reps,prescribed_load_kg,rest_seconds,sort_order,notes,biset_group").order("sort_order"),
+    sb.from("sessions").select("id,student_id,workout_id,started_at,ended_at,total_seconds,session_rpe,comment,status").order("started_at",{ascending:false}),
+    sb.from("set_logs").select("id,session_id,workout_exercise_id,set_number,load_kg,duration_seconds,rpe,completed_at")
+  ];
+  const results = await Promise.all(queries);
+  const failed = results.find(r=>r.error);
+  if (failed) throw new Error(failed.error.message);
+  const [students,exercises,workouts,workoutExercises,sessions,setLogs] = results.map(r=>r.data || []);
+  state.adminData = {students,exercises,workouts,workoutExercises,sessions,setLogs};
+}
+
+async function refreshAdmin(message) {
+  await loadAdminData();
+  render();
+  if (message) toast(message);
+}
+
+function generateCode() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const part = () => Array.from({length:4},()=>alphabet[Math.floor(Math.random()*alphabet.length)]).join("");
+  return `TE-${part()}-${part()}`;
+}
+
+/* ---------- Ações do aluno ---------- */
+async function studentLogin() {
+  const code = $("#access-code").value.trim().toUpperCase();
+  if (!code) return toast("Digite o código de acesso.");
+  state.busy = true; render();
+  try {
+    if (BACKEND) {
+      const {data,error} = await sb.rpc("student_get_portal",{p_access_code:code});
+      if (error) throw new Error("Código inválido ou aluno inativo.");
+      state.portal = data;
+    } else {
+      state.portal = portalFromDemo(code);
+    }
+    state.accessCode = code;
+    sessionStorage.setItem("te_access_code", code);
+    state.selectedWorkoutId = state.portal.workouts[0]?.id || null;
+    state.summary = null;
+    restoreCurrentSession();
+    toast(`Bem-vindo, ${state.portal.student.name}.`);
+  } catch (e) {
+    toast(e.message || "Não foi possível entrar.");
+  } finally {
+    state.busy = false; render();
+  }
+}
+
+/* Não há bloco nem botão separado de iniciar o treino: a sessão nasce
+   automaticamente, em segundo plano, no primeiro toque em "Iniciar série",
+   com o instante desse toque como início registrado da sessão. */
+async function startSession(startedAtEpoch = Date.now()) {
+  const workout = currentWorkout();
+  if (!workout || state.sessionStarting) return false;
+  if (state.session) return state.session.workoutId === workout.id;
+  state.sessionStarting = true;
+  const startedAt = new Date(startedAtEpoch);
+  let id = uid();
+  try {
+    if (BACKEND) {
+      const {data,error} = await sb.rpc("student_start_session",{
+        p_access_code:state.accessCode,p_workout_id:workout.id,p_started_at:startedAt.toISOString()
+      });
+      if (error) throw error;
+      id = data.id;
+    } else {
+      demoDb.sessions.push({
+        id,student_id:state.portal.student.id,workout_id:workout.id,
+        started_at:startedAt.toISOString(),ended_at:null,total_seconds:null,
+        session_rpe:null,comment:null,status:"in_progress"
+      });
+      saveDemoDb();
+    }
+    state.session = {
+      id,workoutId:workout.id,startedAtEpoch:startedAt.getTime(),
+      pausedAt:null,pausedTotalMs:0,sets:{},
+      loads:Object.fromEntries(workout.exercises.map(e=>[
+        e.id,
+        num(document.querySelector(`[data-load-input="${e.id}"]`)?.value,
+            state.loadDrafts[e.id] ?? e.prescribed_load_kg ?? "")
+      ])),
+      sessionRpe:null,comment:"",pendingRpe:null
+    };
+    state.summary = null;
+    saveCurrentSession();
+    return true;
+  } catch (e) {
+    toast(e.message || "Erro ao iniciar o treino.");
+    return false;
+  } finally {
+    state.sessionStarting = false;
+  }
+}
+
+async function persistSet(weId, setNumber) {
+  const st = getSetState(weId,setNumber);
+  const load = num(state.session?.loads?.[weId]);
+  if (BACKEND) {
+    const {error} = await sb.rpc("student_log_set",{
+      p_access_code:state.accessCode,
+      p_session_id:state.session.id,
+      p_workout_exercise_id:weId,
+      p_set_number:setNumber,
+      p_load_kg:load,
+      p_duration_seconds:st.duration_seconds,
+      p_rpe:st.rpe,
+      p_completed_at:new Date().toISOString()
+    });
+    if (error) throw error;
+  } else {
+    const existing = demoDb.setLogs.find(l=>l.session_id===state.session.id &&
+      l.workout_exercise_id===weId && l.set_number===setNumber);
+    const record = {
+      id:existing?.id || uid(),session_id:state.session.id,workout_exercise_id:weId,
+      set_number:setNumber,load_kg:load,duration_seconds:st.duration_seconds,
+      rpe:st.rpe,completed_at:new Date().toISOString()
+    };
+    if (existing) Object.assign(existing,record); else demoDb.setLogs.push(record);
+    saveDemoDb();
+  }
+}
+
+async function deletePersistedSet(weId, setNumber) {
+  if (BACKEND) {
+    const {error} = await sb.rpc("student_delete_set",{
+      p_access_code:state.accessCode,
+      p_session_id:state.session.id,
+      p_workout_exercise_id:weId,
+      p_set_number:setNumber
+    });
+    if (error) throw error;
+  } else {
+    demoDb.setLogs = demoDb.setLogs.filter(l=>!(l.session_id===state.session.id &&
+      l.workout_exercise_id===weId && l.set_number===setNumber));
+    saveDemoDb();
+  }
+}
+
+function startRest(seconds, options = {}) {
+  if (!seconds) return;
+  unlockAudio();
+  state.restTotal = seconds;
+  state.restEndsAt = Date.now() + seconds * 1000;
+  state.restLock = Boolean(options.lock);
+  state.restTargetName = options.targetName || null;
+  /* Persiste junto da sessão: recarregar a página no meio do intervalo
+     não pula a contagem nem a trava do próximo início. */
+  if (state.session) {
+    state.session.rest = {
+      endsAt: state.restEndsAt, total: seconds,
+      lock: state.restLock, targetName: state.restTargetName
+    };
+  }
+}
+function clearRest() {
+  state.restEndsAt = null;
+  state.restTotal = 0;
+  state.restLock = false;
+  state.restTargetName = null;
+  if (state.session) delete state.session.rest;
+}
+function restLocked() {
+  return Boolean(state.restLock && state.restEndsAt && Date.now() < state.restEndsAt);
+}
+
+/* Sinal sonoro do fim do intervalo/descanso: três bipes fortes.
+   O AudioContext precisa nascer/retomar num toque da aluna (exigência do
+   navegador móvel, sobretudo iPhone): ele é destravado já no primeiro
+   toque em "Iniciar série" (e em qualquer toque) e reutilizado no apito.
+   Se o contexto estiver suspenso quando o intervalo acaba, os bipes só
+   são agendados depois que o resume() confirma — agendar com o relógio
+   do contexto parado era um caminho para o som nunca sair.
+   audioDebug fica exposto em window.__TE_AUDIO_DEBUG__ para conferir, no
+   aparelho ou em teste instrumentado, que o som foi de fato disparado. */
+const audioDebug = {
+  contextsCreated: 0, unlockAttempts: 0, primes: 0, primed: false,
+  beepsScheduled: 0, oscillatorsStarted: 0,
+  lastBeepAt: null, lastContextState: null, lastFrequencies: [], lastPeakGain: null
+};
+if (typeof window !== "undefined") window.__TE_AUDIO_DEBUG__ = audioDebug;
+let audioCtx = null;
+function unlockAudio() {
+  audioDebug.unlockAttempts++;
+  try {
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+      audioDebug.contextsCreated++;
+    }
+    audioDebug.lastContextState = audioCtx.state;
+    if (audioCtx.state === "suspended") {
+      const resumed = audioCtx.resume();
+      if (resumed && resumed.catch) resumed.catch(() => {});
+    }
+    if (!audioDebug.primed) {
+      /* Toque silencioso de destrave: alguns navegadores só liberam a
+         saída de áudio depois do primeiro som iniciado num gesto. */
+      const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(.00001, audioCtx.currentTime);
+      osc.connect(gain); gain.connect(audioCtx.destination);
+      osc.start(audioCtx.currentTime);
+      osc.stop(audioCtx.currentTime + .01);
+      audioDebug.primed = true;
+      audioDebug.primes++;
+    }
+    return audioCtx;
+  } catch (_) { return null; }
+}
+function beep() {
+  try { navigator.vibrate?.([300,100,300,100,450]); } catch (_) {}
+  const ctx = unlockAudio();
+  if (!ctx) return;
+  const schedule = () => {
+    try {
+      const t0 = ctx.currentTime + .02;
+      const frequencies = [1046.5, 1046.5, 1318.5];
+      frequencies.forEach((frequency, i) => {
+        const osc = ctx.createOscillator(), gain = ctx.createGain();
+        osc.type = "square";
+        osc.frequency.value = frequency;
+        gain.gain.setValueAtTime(.0001, t0 + i * .38);
+        gain.gain.exponentialRampToValueAtTime(.5, t0 + i * .38 + .015);
+        gain.gain.setValueAtTime(.5, t0 + i * .38 + .26);
+        gain.gain.exponentialRampToValueAtTime(.0001, t0 + i * .38 + .34);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(t0 + i * .38); osc.stop(t0 + i * .38 + .36);
+        audioDebug.oscillatorsStarted++;
+      });
+      audioDebug.beepsScheduled++;
+      audioDebug.lastBeepAt = Date.now();
+      audioDebug.lastContextState = ctx.state;
+      audioDebug.lastFrequencies = frequencies;
+      audioDebug.lastPeakGain = .5;
+    } catch (_) {}
+  };
+  if (ctx.state === "suspended") {
+    const resumed = ctx.resume();
+    if (resumed && resumed.then) resumed.then(schedule).catch(schedule);
+    else schedule();
+  } else {
+    schedule();
+  }
+}
+
+async function finishSession() {
+  if (!state.session) return;
+  if (state.session.pendingRpe) return toast("Responda o esforço da última série para continuar.");
+  const workout = currentWorkout();
+  const total = sessionElapsed();
+  const comment = $("#session-comment")?.value.trim() || "";
+  const rpe = state.session.sessionRpe;
+  try {
+    if (BACKEND) {
+      const {error} = await sb.rpc("student_finish_session",{
+        p_access_code:state.accessCode,p_session_id:state.session.id,
+        p_ended_at:new Date().toISOString(),p_total_seconds:total,
+        p_session_rpe:rpe,p_comment:comment || null
+      });
+      if (error) throw error;
+    } else {
+      const s = demoDb.sessions.find(x=>x.id===state.session.id);
+      if (s) Object.assign(s,{
+        ended_at:new Date().toISOString(),total_seconds:total,
+        session_rpe:rpe,comment:comment || null,status:"finished"
+      });
+      saveDemoDb();
+    }
+    const rows = [];
+    for (const ex of workout.exercises) {
+      for (let n=1;n<=ex.sets;n++) {
+        const st = getSetState(ex.id,n);
+        if (st.status === "done") rows.push({
+          exercise:ex.name,set:n,load:num(state.session.loads[ex.id]),
+          duration:st.duration_seconds || 0,rpe:st.rpe
+        });
+      }
+    }
+    state.summary = {
+      workoutName:workout.name,total_seconds:total,session_rpe:rpe,
+      comment,doneSets:rows.length,rows
+    };
+    state.session = null;
+    clearRest();
+    saveCurrentSession(); render();
+    $("#summary")?.scrollIntoView({behavior:"smooth"});
+    toast(BACKEND ? "Sessão registrada e enviada ao Tiago." : "Sessão registrada na demonstração.");
+  } catch (e) { toast(e.message || "Erro ao finalizar sessão."); }
+}
+
+/* ---------- Ações do painel ---------- */
+async function adminLogin() {
+  if (!BACKEND) {
+    state.adminDemo = true;
+    await loadAdminData(); render(); return;
+  }
+  const email = $("#admin-email").value.trim();
+  const password = $("#admin-password").value;
+  const {data,error} = await sb.auth.signInWithPassword({email,password});
+  if (error) return toast("E-mail ou senha inválidos.");
+  state.adminUser = data.user;
+  try { await refreshAdmin("Painel carregado."); }
+  catch (e) { toast(`Login ok, mas sem acesso admin: ${e.message}`); }
+}
+
+async function createStudent() {
+  const name = $("#new-student-name").value.trim();
+  if (!name) return toast("Digite o nome do aluno.");
+  try {
+    if (BACKEND) {
+      const {data,error} = await sb.rpc("admin_create_student",{p_name:name});
+      if (error) throw error;
+      state.generatedCode = data.access_code;
+      state.selectedStudentId = data.id;
+    } else {
+      const student = {id:uid(),name,active:true,access_code:generateCode()};
+      demoDb.students.push(student); saveDemoDb();
+      state.generatedCode = student.access_code;
+      state.selectedStudentId = student.id;
+    }
+    await refreshAdmin("Aluno criado. Entregue o código gerado.");
+  } catch (e) { toast(e.message || "Erro ao criar aluno."); }
+}
+
+async function rotateCode(studentId) {
+  if (!confirm("Gerar um novo código? O código atual deixará de funcionar.")) return;
+  try {
+    if (BACKEND) {
+      const {data,error} = await sb.rpc("admin_set_student_access_code",{p_student_id:studentId,p_access_code:null});
+      if (error) throw error;
+      state.generatedCode = data;
+    } else {
+      const s = demoDb.students.find(x=>x.id===studentId);
+      s.access_code = generateCode(); saveDemoDb();
+      state.generatedCode = s.access_code;
+    }
+    await refreshAdmin("Novo código gerado.");
+  } catch (e) { toast(e.message || "Erro ao gerar código."); }
+}
+
+async function updateTable(table, id, patch, demoArray) {
+  if (BACKEND) {
+    const {error} = await sb.from(table).update(patch).eq("id",id);
+    if (error) throw error;
+  } else {
+    const row = demoArray.find(x=>x.id===id);
+    if (row) Object.assign(row,patch);
+    saveDemoDb();
+  }
+}
+
+/* ---------- Eventos ---------- */
+document.addEventListener("pointerdown", unlockAudio);
+// Sair para o YouTube (ou fechar a página) não apaga o progresso:
+// a sessão atual é persistida e restaurada ao voltar.
+window.addEventListener("pagehide", () => { try { saveCurrentSession(); } catch (_) {} });
+document.addEventListener("click", async (event) => {
+  unlockAudio();
+  const el = event.target.closest("[data-action]");
+  if (!el) return;
+  const action = el.dataset.action;
+
+  try {
+    if (action === "open-video") {
+      // Só salva a sessão antes de sair para o YouTube; NÃO intercepta
+      // nem previne a navegação da âncora (target="_top").
+      saveCurrentSession();
+    }
+    else if (action === "student-login") await studentLogin();
+    else if (action === "student-logout") {
+      state.portal = null; state.accessCode = ""; state.session = null; state.summary = null;
+      clearRest();
+      state.loadDrafts = {};
+      sessionStorage.removeItem("te_access_code"); saveCurrentSession(); render();
+    }
+    else if (action === "set-student-view") {
+      const view = el.dataset.view === "list" ? "list" : "cards";
+      state.studentView = view;
+      try { localStorage.setItem(VIEW_KEY, view); } catch (_) {}
+      render();
+    }
+    else if (action === "open-exercise-detail") {
+      state.studentView = "cards";
+      try { localStorage.setItem(VIEW_KEY, "cards"); } catch (_) {}
+      render();
+      requestAnimationFrame(() => {
+        document.getElementById(`exercise-${el.dataset.we}`)
+          ?.scrollIntoView?.({behavior:"smooth",block:"start"});
+      });
+    }
+    else if (action === "select-workout") {
+      if (state.session && state.session.workoutId !== el.dataset.id) {
+        toast("Finalize ou descarte a sessão atual antes de trocar de treino.");
+      } else { state.selectedWorkoutId = el.dataset.id; state.summary = null; render(); }
+    }
+    else if (action === "pause-session") {
+      state.session.pausedAt = Date.now(); saveCurrentSession(); render();
+    }
+    else if (action === "resume-session") {
+      state.session.pausedTotalMs += Date.now() - state.session.pausedAt;
+      state.session.pausedAt = null; saveCurrentSession(); render();
+    }
+    else if (action === "discard-session") {
+      if (confirm("Descartar a sessão atual neste aparelho? Séries já gravadas no banco não são apagadas automaticamente.")) {
+        state.session = null; clearRest(); saveCurrentSession(); render();
+      }
+    }
+    else if (action === "load-step") {
+      const weId = el.dataset.we;
+      const input = $(`[data-load-input="${weId}"]`);
+      const next = Math.max(0, (num(input.value,0) || 0) + Number(el.dataset.step));
+      input.value = String(next).replace(".",",");
+      state.loadDrafts[weId] = next;
+      if (state.session) { state.session.loads[weId] = next; saveCurrentSession(); }
+    }
+    else if (action === "start-set") {
+      /* Destrava o áudio já neste toque (exigência do navegador móvel),
+         para os três bipes do fim do intervalo saírem. */
+      unlockAudio();
+      if (restLocked()) {
+        return toast(`Intervalo contando: faltam ${restRemaining()}s. Aguarde o sinal para iniciar a próxima série.`);
+      }
+      const tappedAtEpoch = Date.now();
+      const workout = currentWorkout();
+      const ex = workout?.exercises.find(e=>e.id===el.dataset.we);
+      if (!ex) return toast("Exercício não encontrado neste treino.");
+      if (state.session && state.session.workoutId !== workout.id) {
+        return toast("Finalize ou descarte a sessão atual antes de trocar de treino.");
+      }
+      if (state.session?.pausedAt) return toast("Continue a sessão para iniciar a série.");
+      if (state.session?.pendingRpe) return toast("Responda o esforço da última série para continuar.");
+      const progress = exerciseSetProgress(ex);
+      if (progress.runningNumber) return toast(`Conclua a série ${progress.runningNumber} antes de iniciar outra.`);
+      if (!progress.nextNumber) return toast("Todas as séries deste exercício já foram concluídas.");
+      /* Primeiro toque: a sessão começa sozinha, em segundo plano, no
+         mesmo instante em que a primeira série começa. */
+      if (!state.session && !(await startSession(tappedAtEpoch))) return;
+      const n = progress.nextNumber;
+      state.session.sets[setKey(ex.id,n)] = {...getSetState(ex.id,n),
+        status:"running",startedAtEpoch:tappedAtEpoch,duration_seconds:null,rpe:null};
+      /* Chegou ao exercício que o bloco indicou: o destaque sai. */
+      if (state.session.focusWeId === ex.id) state.session.focusWeId = null;
+      saveCurrentSession(); render();
+    }
+    else if (action === "finish-set") {
+      if (!state.session) return toast("Inicie uma série primeiro.");
+      const workout = currentWorkout();
+      const exIndex = workout?.exercises.findIndex(e=>e.id===el.dataset.we) ?? -1;
+      const ex = workout?.exercises[exIndex];
+      if (!ex) return toast("Exercício não encontrado neste treino.");
+      const progress = exerciseSetProgress(ex);
+      const n = progress.runningNumber;
+      if (!n) return toast("Nenhuma série deste exercício está em andamento.");
+      const st = getSetState(ex.id,n);
+      const duration = Math.max(0, Math.round((Date.now() - st.startedAtEpoch) / 1000));
+      state.session.sets[setKey(ex.id,n)] = {...st,status:"done",duration_seconds:duration,rpe:null};
+      state.session.pendingRpe = {weId:ex.id,setNumber:n,exerciseName:ex.name};
+      /* Fora de bloco, fluxo atual: o descanso começa ao concluir.
+         No bloco (bi/tri/superset/circuito) o intervalo só começa depois
+         da PSE, junto com a ida automática ao próximo exercício dele
+         (ver set-rpe/nextAfterRpe), e é contado por inteiro. */
+      if (!blockFor(workout.exercises, exIndex)) startRest(Number(ex.rest_seconds || 0));
+      saveCurrentSession(); render();
+      await persistSet(ex.id,n);
+    }
+    else if (action === "cancel-set") {
+      if (!state.session) return toast("Inicie a sessão primeiro.");
+      const ex = currentWorkout()?.exercises.find(e=>e.id===el.dataset.we);
+      if (!ex) return toast("Exercício não encontrado neste treino.");
+      const n = exerciseSetProgress(ex).runningNumber;
+      if (!n) return toast("Nenhuma série deste exercício está em andamento.");
+      delete state.session.sets[setKey(ex.id,n)];
+      saveCurrentSession(); render();
+      toast(`Série ${n} cancelada.`);
+    }
+    else if (action === "adjust-rpe") {
+      if (!state.session) return toast("Inicie a sessão primeiro.");
+      if (state.session.pendingRpe) return toast("Responda o esforço da última série para continuar.");
+      const ex = currentWorkout()?.exercises.find(e=>e.id===el.dataset.we);
+      const n = Number(el.dataset.set);
+      if (!ex || getSetState(el.dataset.we,n).status !== "done")
+        return toast("Essa série não está concluída.");
+      state.session.pendingRpe = {weId:ex.id,setNumber:n,exerciseName:ex.name,adjusting:true};
+      saveCurrentSession(); render();
+    }
+    else if (action === "close-rpe") {
+      if (state.session?.pendingRpe?.adjusting) {
+        state.session.pendingRpe = null;
+        saveCurrentSession(); render();
+      }
+    }
+    else if (action === "undo-set") {
+      if (!state.session) return toast("Inicie a sessão primeiro.");
+      if (state.session.pendingRpe) return toast("Responda o esforço da última série para continuar.");
+      const ex = currentWorkout()?.exercises.find(e=>e.id===el.dataset.we);
+      const n = Number(el.dataset.set);
+      if (!ex || getSetState(el.dataset.we,n).status !== "done")
+        return toast("Essa série não está concluída.");
+      if (exerciseSetProgress(ex).runningNumber)
+        return toast("Conclua ou cancele a série em andamento antes de desfazer.");
+      await deletePersistedSet(ex.id,n);
+      delete state.session.sets[setKey(ex.id,n)];
+      saveCurrentSession(); render();
+      toast(`Série ${n} desfeita.`);
+    }
+    else if (action === "set-rpe") {
+      if (!state.session) return toast("Inicie uma série primeiro.");
+      const weId = el.dataset.we, n = Number(el.dataset.set);
+      const st = getSetState(weId,n);
+      const adjusting = Boolean(state.session.pendingRpe?.adjusting);
+      state.session.sets[setKey(weId,n)] = {...st,rpe:Number(el.dataset.value)};
+      state.session.pendingRpe = null;
+      /* Fluxo automático do bloco (bi/tri/superset/circuito): classificada
+         a PSE, a tela vai sozinha ao próximo exercício do bloco (ou ao
+         próximo bloco/exercício, ao fechar as voltas) e o intervalo
+         cadastrado começa a contar, sem liberar o próximo início antes
+         do sinal. Ajuste de esforço e exercícios fora de bloco ficam
+         onde estão, como hoje. */
+      const workout = currentWorkout();
+      const doneCounts = Object.fromEntries((workout?.exercises || [])
+        .map(e => [e.id, exerciseSetProgress(e).doneCount]));
+      const decision = nextAfterRpe(workout?.exercises || [], doneCounts, weId, {adjusting});
+      let message = "Série registrada.";
+      const decisionTarget = workout?.exercises.find(e => e.id === decision.targetId);
+      if (decision.applyRest) {
+        if (decision.restSeconds > 0) {
+          startRest(decision.restSeconds, {
+            lock: decision.inBlock,
+            targetName: decisionTarget?.name || null
+          });
+        } else clearRest();
+      }
+      if (decision.inBlock) {
+        state.session.focusWeId = decision.targetId;
+        const target = workout.exercises.find(e => e.id === decision.targetId);
+        if (target && decision.type !== "stay") {
+          const targetProgress = exerciseSetProgress(target);
+          const nextSet = Math.min(targetProgress.doneCount + 1, targetProgress.total);
+          const restPart = decision.restSeconds > 0
+            ? `Descanso de ${fmtTime(decision.restSeconds)} contando. ` : "";
+          message = decision.type === "advance"
+            ? `${decision.blockLabel} concluído. ${restPart}Próximo: ${target.name} — série ${nextSet} de ${targetProgress.total}.`
+            : `${restPart}Agora: ${target.name} — série ${nextSet} de ${targetProgress.total}.`;
+        } else if (decision.type === "advance") {
+          message = `${decision.blockLabel} concluído.`;
+        }
+      }
+      saveCurrentSession(); render();
+      if (decision.inBlock && decision.targetId && decision.targetId !== weId) {
+        scrollToExercise(decision.targetId);
+      } else if (decision.type === "advance" && !decision.targetId) {
+        scrollToFinishCard();
+      }
+      if (st.status === "done") await persistSet(weId,n);
+      toast(message);
+    }
+    else if (action === "session-rpe") {
+      if (!state.session) return toast("Inicie uma série primeiro.");
+      state.session.sessionRpe = Number(el.dataset.value);
+      saveCurrentSession(); render();
+    }
+    else if (action === "finish-session") await finishSession();
+    else if (action === "skip-rest") {
+      if (restLocked()) return toast(`Intervalo contando: faltam ${restRemaining()}s. Ele não pode ser pulado.`);
+      clearRest(); saveCurrentSession(); render();
+    }
+    else if (action === "zoom-gif") {
+      const modal = document.createElement("div");
+      modal.className = "modal-back";
+      modal.innerHTML = `<div class="modal"><div class="row spread"><h3>${esc(el.dataset.name)}</h3><button class="btn ghost small">Fechar</button></div><img src="${esc(el.dataset.src)}" alt=""></div>`;
+      modal.addEventListener("click",()=>modal.remove());
+      document.body.appendChild(modal);
+    }
+    else if (action === "admin-login" || action === "admin-demo-login") await adminLogin();
+    else if (action === "admin-logout") {
+      if (BACKEND) await sb.auth.signOut();
+      state.adminUser = null; state.adminDemo = false; state.adminData = null; render();
+    }
+    else if (action === "select-student") {
+      state.selectedStudentId = el.dataset.id; state.selectedAdminWorkoutId = null; state.generatedCode = ""; render();
+    }
+    else if (action === "create-student") await createStudent();
+    else if (action === "rotate-code") await rotateCode(el.dataset.id);
+    else if (action === "toggle-student") {
+      const s = state.adminData.students.find(x=>x.id===el.dataset.id);
+      await updateTable("students",s.id,{active:!s.active},demoDb?.students || []);
+      await refreshAdmin(s.active ? "Aluno desativado." : "Aluno ativado.");
+    }
+    else if (action === "select-admin-workout") { state.selectedAdminWorkoutId = el.dataset.id; render(); }
+    else if (action === "create-workout") {
+      const studentId = state.selectedStudentId;
+      const count = state.adminData.workouts.filter(w=>w.student_id===studentId).length;
+      const row = {id:uid(),student_id:studentId,name:`Treino ${String.fromCharCode(65+count)}`,title:"",active:true,sort_order:count+1};
+      if (BACKEND) {
+        const {data,error} = await sb.from("workouts").insert(row).select().single();
+        if (error) throw error; state.selectedAdminWorkoutId = data.id;
+      } else {
+        demoDb.workouts.push(row); saveDemoDb(); state.selectedAdminWorkoutId = row.id;
+      }
+      await refreshAdmin("Treino criado.");
+    }
+    else if (action === "add-workout-exercise") {
+      const exerciseId = $("#library-exercise")?.value;
+      if (!exerciseId) return toast("Selecione um exercício.");
+      const count = state.adminData.workoutExercises.filter(we=>we.workout_id===state.selectedAdminWorkoutId).length;
+      const row = {id:uid(),workout_id:state.selectedAdminWorkoutId,exercise_id:exerciseId,
+        sets:3,reps:"8-12",prescribed_load_kg:null,rest_seconds:90,sort_order:count+1,notes:null,biset_group:null};
+      if (BACKEND) {
+        const {error} = await sb.from("workout_exercises").insert(row);
+        if (error) throw error;
+      } else { demoDb.workoutExercises.push(row); saveDemoDb(); }
+      await refreshAdmin("Exercício adicionado ao treino.");
+    }
+    else if (action === "remove-workout-exercise") {
+      if (!confirm("Remover este exercício do treino?")) return;
+      if (BACKEND) {
+        const {error} = await sb.from("workout_exercises").delete().eq("id",el.dataset.id);
+        if (error) throw error;
+      } else {
+        demoDb.workoutExercises = demoDb.workoutExercises.filter(we=>we.id!==el.dataset.id);
+        saveDemoDb();
+      }
+      await refreshAdmin("Exercício removido.");
+    }
+    else if (action === "create-exercise") {
+      const row = {
+        id:uid(),name:$("#new-ex-name").value.trim().toUpperCase(),
+        muscle_group:$("#new-ex-group").value.trim().toUpperCase(),
+        gif_url:$("#new-ex-gif").value.trim() || null,
+        video_url:$("#new-ex-video").value.trim() || null
+      };
+      if (!row.name || !row.muscle_group) return toast("Informe nome e grupo do exercício.");
+      if (BACKEND) {
+        const {error} = await sb.from("exercises").insert(row);
+        if (error) throw error;
+      } else { demoDb.exercises.push(row); saveDemoDb(); }
+      await refreshAdmin("Exercício cadastrado.");
+    }
+  } catch (e) {
+    toast(e.message || "Algo deu errado.");
+  }
+});
+
+document.addEventListener("change", async (event) => {
+  const el = event.target;
+  try {
+    if (el.id === "library-group") { state.exerciseGroupFilter = el.value; render(); }
+    else if (el.matches("[data-load-input]")) {
+      state.loadDrafts[el.dataset.loadInput] = num(el.value);
+      if (state.session) {
+        state.session.loads[el.dataset.loadInput] = num(el.value);
+        saveCurrentSession();
+      }
+    }
+    else if (el.matches("[data-workout-field]")) {
+      const field = el.dataset.workoutField;
+      let value = el.value;
+      if (field === "cardio_weekly_minutes") value = String(value).trim() === "" ? null : parseInt(value,10);
+      else if (["microcycle_starts_on","microcycle_ends_on"].includes(field)) value = value || null;
+      else if (["microcycle_name","objective","warmup","mobility"].includes(field)) value = String(value).trim() || null;
+      await updateTable("workouts",state.selectedAdminWorkoutId,
+        {[field]:value},demoDb?.workouts || []);
+      await refreshAdmin("Treino atualizado.");
+    }
+    else if (el.matches("[data-we-field]")) {
+      const field = el.dataset.weField;
+      let value = el.value;
+      if (["sets","rest_seconds","sort_order"].includes(field)) value = parseInt(value,10);
+      if (field === "prescribed_load_kg") value = num(value);
+      if (field === "biset_group") {
+        value = String(value).trim() === "" ? null : parseInt(value,10);
+        if (value !== null && (!Number.isInteger(value) || value < 1)) {
+          toast("Grupo do bloco: use um número a partir de 1, igual nos exercícios seguidos do bi-set/tri-set/superset/circuito, ou deixe vazio.");
+          await refreshAdmin();
+          return;
+        }
+      }
+      await updateTable("workout_exercises",el.dataset.id,{[field]:value},demoDb?.workoutExercises || []);
+      await refreshAdmin("Exercício do treino atualizado.");
+    }
+  } catch (e) { toast(e.message || "Erro ao salvar."); }
+});
+
+document.addEventListener("input", (event) => {
+  if (event.target.id === "session-comment" && state.session) {
+    state.session.comment = event.target.value;
+    saveCurrentSession();
+  }
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Enter" && event.target.id === "access-code") studentLogin();
+  if (event.key === "Enter" && event.target.id === "admin-password") adminLogin();
+});
+
+window.addEventListener("hashchange", async () => {
+  state.route = location.hash.startsWith("#/admin") ? "admin" : "aluno";
+  if (state.route === "admin" && adminLoggedIn() && !state.adminData) {
+    try { await loadAdminData(); } catch (e) { toast(e.message); }
+  }
+  render();
+});
+
+setInterval(() => {
+  const rest = $("#rest-clock");
+  if (rest && state.restEndsAt) {
+    const remaining = restRemaining();
+    rest.textContent = fmtTime(remaining);
+    if (remaining <= 0) {
+      const wasLocked = state.restLock;
+      clearRest(); saveCurrentSession();
+      beep(); render();
+      toast(wasLocked ? "Intervalo terminou. Pode iniciar a próxima série!" : "Descanso terminou. Próxima série!");
+    }
+  }
+}, 250);
+
+(async function init() {
+  if (BACKEND) {
+    const {data} = await sb.auth.getSession();
+    state.adminUser = data.session?.user || null;
+    if (state.route === "admin" && state.adminUser) {
+      try { await loadAdminData(); } catch (e) { toast(e.message); }
+    }
+  }
+  render();
+})();
