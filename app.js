@@ -126,8 +126,85 @@ function seedDemoDb() {
     [4,"15",60,null,"PSE alvo 7–8."],
     [4,"12",60,null,null]
   ];
+  /* Ficha de demonstração do painel (student_files/avaliações/relatório):
+     Aluno Teste é fictício e completo para aprovar a tela; a Daiane entra
+     só com o nome e o resto "não registrado — confirmar", sem inventar
+     dado de saúde/financeiro dela. Na publicação a demo é esvaziada e o
+     backend está ligado, então nada disto aparece para ninguém. */
+  const demoNow = "2026-12-20T12:00:00.000Z";
+  const demoStudentFiles = [
+    {gest_id:900001,student_id:studentId,active:true,name:"Aluno Teste",modality:"Personal",
+     birth_date:"1990-05-10",whatsapp:"54999990000",email:"aluno.teste@exemplo.test",
+     objective:"Emagrecimento com manutenção de massa magra",weekly_frequency:3,
+     monthly_fee:390,due_day:10,profile:{nickname:"Teste",sex:"Masculino",plan:"Mensal"},
+     anamnesis:{
+       data:{address:"Rua Exemplo, 100, Centro, Caxias do Sul",cpf:"",weeklyFrequency:3,
+         lastMedicalVisit:"2026-11-02",surgery:false,surgeryDetail:"",fracture:true,
+         fractureDetail:"Tornozelo esquerdo em 2020",diabetesType1:false,
+         cardiovascularDisease:false,cardiovascularDetail:"",weightKg:80.8,heightCm:178,
+         tmbKcal:1750,healthPlan:"Não tem",bpSystolic:122,bpDiastolic:80,
+         fastingGlucose:92,restingHr:62,
+         hypertension:{has:false,medication:""},diabetes:{has:false,medication:""},
+         cholesterol:{has:true,medication:""},psychiatric:{has:false,detail:"",subtypes:[],medication:""},
+         activityLevel:"Moderadamente ativo",smoker:false,cigarettesPerDay:null,
+         stressed:true,alcohol:true,alcoholFrequency:"Fins de semana",
+         alcoholQuantity:"2 cervejas por vez",otherInfo:""},
+       parqAnswers:[false,false,false,false,true,false,false],parqDate:"2026-12-14",
+       updatedAt:1766000000000,formPresent:true,
+       texts:{medication:"Rosuvastatina 10 mg à noite",examsClearance:"",
+         adherence:"Gosta de treinar de manhã; sono irregular.",
+         anamnesis:"Dor leve no tornozelo esquerdo em impacto; progredir com cuidado.",
+         healthHistory:"",surgeries:""}},
+     updated_at:demoNow,gest_synced_at:demoNow},
+    {gest_id:900002,student_id:daianeId,active:true,name:"Daiane",modality:null,
+     birth_date:null,whatsapp:null,email:null,objective:null,weekly_frequency:null,
+     monthly_fee:null,due_day:null,profile:{},anamnesis:{},
+     updated_at:demoNow,gest_synced_at:demoNow}
+  ];
+  const demoAdminAssessments = [
+    {id:"50000000-0000-4000-8000-000000000001",gest_id:910001,student_id:studentId,
+     student_gest_id:900001,type:"corporal",assessed_on:"2026-08-10",weight_kg:86.4,
+     height_m:1.78,body_fat_pct:25.5,fat_mass_kg:22.0,lean_mass_kg:64.4,bmi:27.3,whr:0.92,
+     data:{perimetros:{cintura:94,abdomen:98,quadril:102},
+       dobras_cutaneas:{triceps:16,subescapular:20,suprailiaca:24,abdominal:30,coxa:18}},
+     conclusion:"Ponto de partida: reduzir gordura mantendo a massa magra.",
+     notes:"Avaliação de exemplo da demonstração local.",shared:true,updated_at:demoNow},
+    {id:"50000000-0000-4000-8000-000000000002",gest_id:910002,student_id:studentId,
+     student_gest_id:900001,type:"corporal",assessed_on:"2026-10-12",weight_kg:83.1,
+     height_m:1.78,body_fat_pct:22.8,fat_mass_kg:18.9,lean_mass_kg:64.2,bmi:26.2,whr:0.89,
+     data:{perimetros:{cintura:89,abdomen:93,quadril:100},
+       dobras_cutaneas:{triceps:14,subescapular:17,suprailiaca:20,abdominal:25,coxa:16}},
+     conclusion:"Boa redução de gordura com massa magra praticamente mantida.",
+     notes:"Avaliação de exemplo da demonstração local.",shared:true,updated_at:demoNow},
+    {id:"50000000-0000-4000-8000-000000000003",gest_id:910003,student_id:studentId,
+     student_gest_id:900001,type:"corporal",assessed_on:"2026-12-14",weight_kg:80.8,
+     height_m:1.78,body_fat_pct:20.6,fat_mass_kg:16.6,lean_mass_kg:64.2,bmi:25.5,whr:0.86,
+     data:{perimetros:{cintura:85,abdomen:89,quadril:99},
+       dobras_cutaneas:{triceps:12,subescapular:15,suprailiaca:17,abdominal:21,coxa:14}},
+     conclusion:"Evolução consistente: menos gordura, cintura menor e força subindo.",
+     notes:"Avaliação de exemplo da demonstração local.",shared:true,updated_at:demoNow}
+  ];
+  const demoAssessmentReports = [
+    {id:"60000000-0000-4000-8000-000000000001",gest_id:920001,student_id:studentId,
+     student_gest_id:900001,title:"Evolução de agosto a dezembro",
+     period_label:"10/08/2026 a 14/12/2026",
+     next_steps:"Manter o déficit leve e a proteína do plano.\nProgredir cargas nos básicos.\nReavaliar em 12 semanas.",
+     approved:false,assessment_gest_ids:[910001,910003],data:{},updated_at:demoNow}
+  ];
+  const demoAssessmentPhotos = [
+    {id:"70000000-0000-4000-8000-000000000001",gest_id:930001,
+     assessment_id:"50000000-0000-4000-8000-000000000003",assessment_gest_id:910003,
+     student_id:studentId,student_gest_id:900001,
+     storage_path:"demo/aluno-teste/frente.jpg",kind:"frente",
+     caption:"Foto postural de frente (demonstração)",shared_with_student:false,
+     updated_at:demoNow}
+  ];
   return {
     version: 2,
+    studentFiles: demoStudentFiles,
+    assessments: demoAdminAssessments,
+    assessmentReports: demoAssessmentReports,
+    assessmentPhotos: demoAssessmentPhotos,
     students: [
       {id:studentId,name:"Aluno Teste",active:true,access_code:DEMO_CODE},
       {id:daianeId,name:"Daiane",active:true,access_code:""}
@@ -193,6 +270,13 @@ function loadDemoDb() {
             migrated = true;
           }
         });
+        /* Bancos locais anteriores à ficha do painel não têm
+           studentFiles/avaliações/relatórios/fotos da demo: preenche só
+           o que falta (fill-only), sem tocar no que já foi editado. */
+        const seed = seedDemoDb();
+        ["studentFiles","assessments","assessmentReports","assessmentPhotos"].forEach((key) => {
+          if (!Array.isArray(db[key])) { db[key] = seed[key]; migrated = true; }
+        });
         if (migrated) localStorage.setItem(DEMO_KEY, JSON.stringify(db));
         return db;
       }
@@ -246,7 +330,25 @@ const state = {
   selectedAdminWorkoutId: null,
   exerciseGroupFilter: "TODOS",
   generatedCode: "",
-  busy: false
+  busy: false,
+  /* Ficha do aluno no painel (Fase 1 "ver e editar no app"): lista com
+     busca/filtro, abas Cadastro|Anamnese|Avaliações|Treino, rascunhos
+     vivos (nada se perde ao trocar de seção) e retorno salvo/erro. */
+  adminSearch: "",
+  adminFilter: "ativos",
+  adminTab: "cadastro",
+  selectedEntryKey: null,
+  draftKey: null,
+  cadastroDraft: null,
+  anamDraft: null,
+  anamSection: "dados",
+  anamDirty: false,
+  cadastroDirty: false,
+  fileNotice: null,
+  exportRange: "30",
+  exportSinceDate: "",
+  exportNotice: "",
+  adminFilesError: ""
 };
 
 function toast(message) {
@@ -1783,6 +1885,1017 @@ async function submitRecoveryPassword() {
 
 function adminLoggedIn() { return BACKEND ? Boolean(state.adminUser) : state.adminDemo; }
 
+/* ADMIN-FILE-START — funções puras da ficha do aluno no painel (sem DOM),
+   testadas em tests/admin-file.test.mjs com mock do Supabase.
+   Contrato (frente A cria a tabela): public.student_files com gest_id
+   (PK), student_id (uuid|null), active, name, modality, birth_date,
+   whatsapp, email, objective, weekly_frequency, monthly_fee, due_day,
+   profile jsonb, anamnesis jsonb, updated_at, gest_synced_at.
+   anamnesis jsonb espelha o GEST_TE (slug tiago-echer-personal), no
+   formato da frente A: { data: {address, cpf, weeklyFrequency,
+     lastMedicalVisit, surgery, surgeryDetail, fracture, fractureDetail,
+     diabetesType1, cardiovascularDisease, cardiovascularDetail, weightKg,
+     heightCm, tmbKcal, healthPlan, bpSystolic, bpDiastolic,
+     fastingGlucose, restingHr, hypertension:{has,medication},
+     diabetes:{has,medication}, cholesterol:{has,medication},
+     psychiatric:{has,detail,subtypes,medication}, activityLevel, smoker,
+     cigarettesPerDay, stressed, alcohol, alcoholFrequency,
+     alcoholQuantity, otherInfo},
+     parqAnswers: [true|false|null x7], parqDate: "AAAA-MM-DD",
+     updatedAt, formPresent,
+     texts: {medication, examsClearance, adherence, anamnesis,
+       healthHistory, surgeries, ...} }
+   weekly_frequency é integer 1-7, monthly_fee é numeric em reais e
+   objective é o goal do GEST. profile jsonb traz os demais campos de
+   cadastro nas chaves originais (nickname, sex, plan, startDate,
+   paymentMethod, packageTotal/Done/Absences/Makeups, notes).
+   Leitura defensiva: aceita aliases (parq_answers/parq, parq_date,
+   textos na raiz ou em pt) e data "achatado" na raiz; ao salvar,
+   preserva campos não editados e atualiza os aliases que já existiam.
+   Cada informação aparece uma vez só (regra do Tiago): medicação é lista
+   única em Patologias (a anotada por patologia é reunida nela e limpa,
+   como no GEST_TE), otherInfo é reunido nas observações, e a frequência
+   semanal mora no Cadastro (weekly_frequency) — o espelho
+   data.weeklyFrequency é sincronizado ao salvar o cadastro.
+   Sim/não é tri-estado: null = "não registrado — confirmar", nunca
+   presumido como "não". PAR-Q com qualquer SIM = alerta. */
+const ADMIN_PARQ_QUESTIONS = [
+  "Algum médico já disse que você tem um problema de coração ou pressão alta E que só deveria fazer atividade física supervisionada por um profissional de saúde?",
+  "Você sente dor no peito quando faz atividade física?",
+  "No último mês, você sentiu dor no peito em repouso (sem estar fazendo atividade física)?",
+  "Você perde o equilíbrio por causa de tontura ou já perdeu a consciência (desmaiou)?",
+  "Você tem algum problema ósseo ou articular (por exemplo, nas costas, no joelho ou no quadril) que poderia piorar com a atividade física?",
+  "Você toma atualmente algum medicamento para pressão arterial ou para o coração?",
+  "Você conhece algum outro motivo pelo qual não deveria fazer atividade física?"
+];
+const ADMIN_PSYCH_SUBTYPES = ["TA", "TMAD", "TD", "THB", "TDAH", "TPB", "TEA"];
+const ADMIN_ACTIVITY_LEVELS = [
+  "Sedentário", "Levemente ativo", "Moderadamente ativo", "Muito ativo", "Atleta"
+];
+const ADMIN_ANAM_SECTIONS = [
+  {id:"dados", label:"1 · Dados pessoais"},
+  {id:"historico", label:"2 · Histórico de saúde"},
+  {id:"saude", label:"3 · Informações de saúde"},
+  {id:"patologias", label:"4 · Patologias"},
+  {id:"habitos", label:"5 · Hábitos de vida"},
+  {id:"parq", label:"6 · PAR-Q"},
+  {id:"resumo", label:"7 · Resumo e observações"}
+];
+const ADMIN_EMPTY_ANAM_DATA = {
+  address:"", cpf:"", weeklyFrequency:null,
+  lastMedicalVisit:"", surgery:null, surgeryDetail:"",
+  fracture:null, fractureDetail:"", diabetesType1:null,
+  cardiovascularDisease:null, cardiovascularDetail:"",
+  weightKg:null, heightCm:null, tmbKcal:null, healthPlan:"",
+  bpSystolic:null, bpDiastolic:null, fastingGlucose:null, restingHr:null,
+  hypertension:{has:null, medication:""},
+  diabetes:{has:null, medication:""},
+  cholesterol:{has:null, medication:""},
+  psychiatric:{has:null, detail:"", subtypes:[], medication:""},
+  activityLevel:"", smoker:null, cigarettesPerDay:null, stressed:null,
+  alcohol:null, alcoholFrequency:"", alcoholQuantity:"", otherInfo:""
+};
+const adminClone = (v) => v === undefined ? undefined : JSON.parse(JSON.stringify(v));
+function adminNormText(v) {
+  return String(v ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().trim();
+}
+/* Decimal brasileiro: "390,00", "1.234,56", "390.00", "R$ 390" -> número.
+   Vazio -> null; texto inválido -> NaN (quem chama valida). */
+function parseDecimalBR(v) {
+  if (v === null || v === undefined) return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : NaN;
+  let s = String(v).trim().replace(/R\$\s*/i, "").replace(/\s/g, "");
+  if (!s) return null;
+  if (s.includes(",")) s = s.replace(/\./g, "").replace(",", ".");
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+function fmtMoneyBR(v) {
+  const n = parseDecimalBR(v);
+  if (n === null || Number.isNaN(n)) return "";
+  return n.toFixed(2).replace(".", ",");
+}
+
+/* Lista do painel: junta alunos do portal (students, uuid) com as fichas
+   do GEST_TE (student_files, gest_id). Ficha sem student_id (aluno ainda
+   sem acesso ao portal) e aluno do portal sem ficha aparecem igual;
+   ordenação por nome, sem diferenciar acento/caixa. */
+function mergeStudentEntries(students, files) {
+  const studentList = Array.isArray(students) ? students : [];
+  const fileList = Array.isArray(files) ? files : [];
+  const byId = new Map(studentList.map((s) => [String(s.id), s]));
+  const linked = new Set();
+  const entries = [];
+  fileList.forEach((file) => {
+    const student = file.student_id ? byId.get(String(file.student_id)) || null : null;
+    if (student) linked.add(String(student.id));
+    entries.push({
+      key: student ? `s:${student.id}` : `f:${file.gest_id}`,
+      gestId: file.gest_id ?? null,
+      studentId: student ? student.id : (file.student_id || null),
+      hasPortal: Boolean(student),
+      file, student,
+      name: String(file.name || student?.name || "Sem nome"),
+      active: file.active !== null && file.active !== undefined
+        ? Boolean(file.active) : Boolean(student?.active)
+    });
+  });
+  studentList.forEach((student) => {
+    if (linked.has(String(student.id))) return;
+    entries.push({
+      key: `s:${student.id}`, gestId: null, studentId: student.id,
+      hasPortal: true, file: null, student,
+      name: String(student.name || "Sem nome"), active: Boolean(student.active)
+    });
+  });
+  return entries.sort((a, b) =>
+    adminNormText(a.name).localeCompare(adminNormText(b.name), "pt-BR") ||
+    String(a.key).localeCompare(String(b.key)));
+}
+function filterStudentEntries(entries, search, filter) {
+  const q = adminNormText(search);
+  return (Array.isArray(entries) ? entries : []).filter((e) => {
+    if (filter === "ativos" && !e.active) return false;
+    if (filter === "inativos" && e.active) return false;
+    return !q || adminNormText(e.name).includes(q);
+  });
+}
+
+/* Cadastro: validação leve + patch pronto para student_files.
+   Campo opcional vazio vira null ("não registrado — confirmar" na tela),
+   nunca valor inventado. */
+function validateCadastro(draft) {
+  const d = draft || {};
+  const errors = [];
+  const text = (v) => String(v ?? "").trim();
+  const name = text(d.name);
+  if (!name) errors.push("Informe o nome do aluno.");
+  const email = text(d.email);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.push("E-mail inválido — confira o endereço ou deixe vazio.");
+  }
+  const whatsapp = text(d.whatsapp);
+  if (whatsapp && whatsapp.replace(/\D/g, "").length < 8) {
+    errors.push("WhatsApp muito curto — confira o número ou deixe vazio.");
+  }
+  const birth = text(d.birth_date);
+  if (birth) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(birth);
+    const dt = m ? new Date(`${birth}T12:00:00`) : null;
+    if (!m || Number.isNaN(dt.getTime()) || dt.getTime() > Date.now()) {
+      errors.push("Data de nascimento inválida.");
+    }
+  }
+  const intIn = (v, min, max, label) => {
+    const s = text(v);
+    if (!s) return null;
+    const n = Number(s);
+    if (!Number.isInteger(n) || n < min || n > max) {
+      errors.push(`${label} deve ser um número inteiro entre ${min} e ${max}, ou ficar vazio.`);
+      return null;
+    }
+    return n;
+  };
+  const weekly = intIn(d.weekly_frequency, 1, 7, "Frequência semanal");
+  const dueDay = intIn(d.due_day, 1, 31, "Dia de vencimento");
+  const fee = parseDecimalBR(d.monthly_fee);
+  if (Number.isNaN(fee) || (fee !== null && fee < 0)) {
+    errors.push("Mensalidade inválida — use vírgula decimal (ex.: 390,00) ou deixe vazio.");
+  }
+  return {
+    errors,
+    patch: {
+      name,
+      modality: text(d.modality) || null,
+      birth_date: birth || null,
+      whatsapp: whatsapp || null,
+      email: email || null,
+      objective: text(d.objective) || null,
+      weekly_frequency: weekly,
+      monthly_fee: Number.isNaN(fee) ? null : fee,
+      due_day: dueDay,
+      active: Boolean(d.active)
+    }
+  };
+}
+
+function adminMergeOnce(base, extra, label) {
+  const b = String(base || "").trim();
+  const e = String(extra || "").trim();
+  if (!e || b.includes(e)) return String(base || "");
+  if (!b) return e;
+  return label ? `${b}\n\n${label}: ${e}` : `${b} · ${e}`;
+}
+function adminAnamDataSource(raw) {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  if (raw.data && typeof raw.data === "object" && !Array.isArray(raw.data)) return raw.data;
+  if (raw.form && typeof raw.form === "object" && !Array.isArray(raw.form)) return raw.form;
+  const flatKeys = Object.keys(ADMIN_EMPTY_ANAM_DATA);
+  if (flatKeys.some((k) => raw[k] !== undefined)) return raw;
+  return {};
+}
+function normalizeAnamnesisDraft(raw) {
+  const src = (raw && typeof raw === "object" && !Array.isArray(raw)) ? raw : {};
+  const dataSrc = adminAnamDataSource(src);
+  const data = {...adminClone(ADMIN_EMPTY_ANAM_DATA), ...adminClone(dataSrc)};
+  ["hypertension", "diabetes", "cholesterol"].forEach((k) => {
+    data[k] = {...ADMIN_EMPTY_ANAM_DATA[k],
+      ...(dataSrc[k] && typeof dataSrc[k] === "object" ? dataSrc[k] : {})};
+  });
+  data.psychiatric = {...ADMIN_EMPTY_ANAM_DATA.psychiatric,
+    ...(dataSrc.psychiatric && typeof dataSrc.psychiatric === "object"
+      ? dataSrc.psychiatric : {})};
+  if (!Array.isArray(data.psychiatric.subtypes)) data.psychiatric.subtypes = [];
+  if (data.diabetes.has === false) data.diabetesType1 = false;
+  const parqRaw = src.parq_answers ?? src.parqAnswers ?? src.parq ?? [];
+  const parq = Array.from({length:7}, (_, i) =>
+    Array.isArray(parqRaw) && typeof parqRaw[i] === "boolean" ? parqRaw[i] : null);
+  /* Textos livres da ficha: moram em texts{} (frente A), com leitura
+     defensiva da raiz/aliases. Reunidos como no GEST_TE, cada um num
+     lugar só: medicação de cada patologia entra na lista única,
+     surgeries entra no detalhe da cirurgia, healthHistory e otherInfo
+     entram nas observações. */
+  const texts = (src.texts && typeof src.texts === "object" && !Array.isArray(src.texts))
+    ? src.texts : {};
+  const pickText = (...keys) => {
+    for (const k of keys) {
+      if (texts[k] !== undefined && texts[k] !== null) return String(texts[k]);
+      if (src[k] !== undefined && src[k] !== null) return String(src[k]);
+    }
+    return "";
+  };
+  let medication = pickText("medication", "medicacao");
+  medication = adminMergeOnce(medication, data.hypertension.medication, "Hipertensão");
+  medication = adminMergeOnce(medication, data.diabetes.medication, "Diabetes");
+  medication = adminMergeOnce(medication, data.cholesterol.medication, "Colesterol");
+  medication = adminMergeOnce(medication, data.psychiatric.medication, "Transtorno psiquiátrico");
+  const surgeriesText = pickText("surgeries", "cirurgias");
+  if (surgeriesText.trim()) {
+    if (data.surgery === null || data.surgery === undefined) data.surgery = true;
+    data.surgeryDetail = adminMergeOnce(data.surgeryDetail, surgeriesText);
+  }
+  let observations = pickText("observations", "observacoes", "anamnesis", "anamnesis_text");
+  observations = adminMergeOnce(observations, pickText("healthHistory", "health_history"),
+    "Patologias / histórico de saúde");
+  observations = adminMergeOnce(observations, data.otherInfo, "Outras informações");
+  return {
+    data, parq,
+    parqDate: String(src.parqDate ?? src.parq_date ?? ""),
+    medication,
+    examsClearance: pickText("examsClearance", "exams_clearance", "exames"),
+    adherence: pickText("adherence", "adesao"),
+    observations
+  };
+}
+/* Monta o anamnesis jsonb para salvar: parte do original (preserva o que
+   não é editado aqui, inclusive chaves desconhecidas), grava o rascunho
+   no formato canônico e atualiza aliases que já existiam. */
+function buildAnamnesisJson(original, draft) {
+  const src = (original && typeof original === "object" && !Array.isArray(original))
+    ? adminClone(original) : {};
+  const origData = adminAnamDataSource(src);
+  const flat = origData === src && Object.keys(ADMIN_EMPTY_ANAM_DATA)
+    .some((k) => src[k] !== undefined);
+  const data = {...adminClone(origData), ...adminClone(draft.data),
+    otherInfo: "",
+    hypertension: {...draft.data.hypertension, medication: ""},
+    diabetes: {...draft.data.diabetes, medication: ""},
+    cholesterol: {...draft.data.cholesterol, medication: ""},
+    psychiatric: {...draft.data.psychiatric, medication: ""},
+    diabetesType1: draft.data.diabetes.has === false ? false : draft.data.diabetesType1};
+  /* Formato da frente A. Os textos já reunidos nos campos únicos não
+     voltam duplicados: surgeries/healthHistory/otherInfo e a medicação
+     por patologia são limpos, como no salvamento do GEST_TE. */
+  const origTexts = (src.texts && typeof src.texts === "object" &&
+    !Array.isArray(src.texts)) ? src.texts : {};
+  const out = {...src, data,
+    parqAnswers: [...draft.parq], parqDate: draft.parqDate || "",
+    updatedAt: Date.now(), formPresent: true,
+    texts: {...origTexts,
+      medication: draft.medication || "",
+      examsClearance: draft.examsClearance || "",
+      adherence: draft.adherence || "",
+      anamnesis: draft.observations || "",
+      healthHistory: "", surgeries: ""}};
+  if ("observations" in origTexts) out.texts.observations = draft.observations || "";
+  if ("parq_answers" in src) out.parq_answers = [...draft.parq];
+  if ("parq" in src) out.parq = [...draft.parq];
+  if ("parq_date" in src) out.parq_date = draft.parqDate || "";
+  if ("medication" in src) out.medication = draft.medication || "";
+  if ("exams_clearance" in src) out.exams_clearance = draft.examsClearance || "";
+  if ("examsClearance" in src) out.examsClearance = draft.examsClearance || "";
+  if ("adherence" in src) out.adherence = draft.adherence || "";
+  if ("observations" in src) out.observations = draft.observations || "";
+  if (flat) Object.assign(out, adminClone(data));
+  return out;
+}
+function anamnesisProgressAdmin(draft) {
+  const d = draft.data;
+  const checks = [
+    String(d.address || "").trim() !== "", String(d.cpf || "").trim() !== "",
+    d.weeklyFrequency != null,
+    d.lastMedicalVisit !== "", d.surgery != null, d.fracture != null,
+    d.diabetes.has === false || d.diabetesType1 != null,
+    d.cardiovascularDisease != null,
+    d.weightKg != null, d.heightCm != null, d.tmbKcal != null,
+    String(d.healthPlan || "").trim() !== "",
+    d.bpSystolic != null && d.bpDiastolic != null,
+    d.fastingGlucose != null, d.restingHr != null,
+    d.hypertension.has != null, d.diabetes.has != null,
+    d.cholesterol.has != null, d.psychiatric.has != null,
+    d.activityLevel !== "", d.smoker != null, d.stressed != null,
+    d.alcohol != null,
+    ...draft.parq.map((a) => a != null)
+  ];
+  const answered = checks.filter(Boolean).length;
+  return {answered, total: checks.length,
+    pct: Math.round((answered / checks.length) * 100)};
+}
+function adminFmtDay(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
+}
+function anamnesisAlertsAdmin(draft) {
+  const d = draft.data;
+  const alerts = [];
+  const yes = draft.parq.flatMap((a, i) => (a === true ? [i + 1] : []));
+  if (yes.length) {
+    alerts.push(`PAR-Q com SIM na(s) pergunta(s) ${yes.join(", ")}${draft.parqDate ? ` (respondido em ${adminFmtDay(draft.parqDate)})` : ""}: indicativo para avaliação/liberação médica antes de intensificar. Não é diagnóstico nem bloqueio automático — confira com o aluno e decida.`);
+  }
+  if (d.cardiovascularDisease) {
+    alerts.push(`Doença cardiovascular registrada${d.cardiovascularDetail ? `: ${d.cardiovascularDetail}` : ""}. Confira acompanhamento, sintomas, medicação e liberação.`);
+  }
+  if (d.diabetesType1 || d.diabetes.has) {
+    alerts.push("Diabetes registrado: confira tipo, controle, medicação e sintomas.");
+  }
+  if (d.hypertension.has) {
+    alerts.push("Hipertensão registrada: confira controle, sintomas e intensidade.");
+  }
+  if ((d.hypertension.has || d.diabetes.has || d.cholesterol.has ||
+       d.psychiatric.has) && !String(draft.medication || "").trim()) {
+    alerts.push("Patologia registrada e medicação não registrada — confirmar a lista única de medicação em uso (se não usa nenhuma, escreva “não usa”).");
+  }
+  if (d.psychiatric.has) {
+    alerts.push(`Transtorno psiquiátrico registrado${d.psychiatric.subtypes.length ? ` (${d.psychiatric.subtypes.join(", ")})` : ""}: confira acompanhamento, sem rotular.`);
+  }
+  if (d.surgery) {
+    alerts.push(`Cirurgia registrada${d.surgeryDetail ? `: ${d.surgeryDetail}` : ""}. Confira quando foi, liberação e restrição vigente.`);
+  }
+  if (d.fracture) {
+    alerts.push(`Fratura registrada${d.fractureDetail ? `: ${d.fractureDetail}` : ""}. Confira local, tempo e limitação atual.`);
+  }
+  if (d.bpSystolic != null && d.bpDiastolic != null &&
+      (d.bpSystolic >= 140 || d.bpDiastolic >= 90)) {
+    alerts.push(`PA de repouso registrada: ${d.bpSystolic}/${d.bpDiastolic} mmHg — confira a aferição e o controle antes de intensificar (valor registrado, sem diagnóstico).`);
+  }
+  if (d.fastingGlucose != null && d.fastingGlucose >= 126) {
+    alerts.push(`Glicemia de jejum registrada: ${String(d.fastingGlucose).replace(".", ",")} mg/dL — confira exame e acompanhamento (valor registrado, sem diagnóstico).`);
+  }
+  if (d.smoker) {
+    alerts.push(`Fumante${d.cigarettesPerDay != null ? ` (${d.cigarettesPerDay} cigarros/dia)` : ""}: considere na dosagem do aeróbio e da recuperação.`);
+  }
+  return alerts;
+}
+function parqSummaryAdmin(draft) {
+  const answered = draft.parq.filter((a) => a != null).length;
+  const yes = draft.parq.filter((a) => a === true).length;
+  const when = draft.parqDate ? ` (${adminFmtDay(draft.parqDate)})` : "";
+  if (answered === 0) return {answered, yes, level:"empty",
+    text:"PAR-Q ainda não respondido: não registrado — confirmar com o aluno."};
+  if (yes > 0) return {answered, yes, level:"alert",
+    text:`Resultado do PAR-Q: ${yes} SIM em ${answered}/7 respostas${when}. Indicativo para avaliação/liberação médica antes de intensificar — decisão sua, sem diagnóstico nem bloqueio automático.`};
+  if (answered === 7) return {answered, yes, level:"ok",
+    text:`Resultado do PAR-Q: nenhum SIM nas 7 perguntas${when}. Sem alerta do questionário; a prescrição segue sua avaliação e a anamnese.`};
+  return {answered, yes, level:"partial",
+    text:`PAR-Q parcial: ${answered}/7 respondidas, nenhum SIM até aqui. Complete as restantes — o que falta é não registrado — confirmar.`};
+}
+
+/* Exportar alterações: formato consumido pela sincronização de volta ao
+   GEST_TE (frente C), documentado em sync/EXPORTAR-ALTERACOES.md. */
+function exportSinceISO(range, customDate, now = new Date()) {
+  if (range === "tudo") return null;
+  if (range === "data") {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(customDate || ""));
+    if (!m) throw new Error("Escolha a data inicial da exportação.");
+    const dt = new Date(`${customDate}T00:00:00`);
+    if (Number.isNaN(dt.getTime())) throw new Error("Data inicial inválida.");
+    return dt.toISOString();
+  }
+  const days = range === "90" ? 90 : 30;
+  return new Date(now.getTime() - days * 24 * 60 * 60 * 1000).toISOString();
+}
+function filterChangedSince(rows, sinceISO) {
+  const list = Array.isArray(rows) ? rows : [];
+  if (!sinceISO) return [...list];
+  const since = Date.parse(sinceISO);
+  return list.filter((r) => {
+    const t = Date.parse(r?.updated_at || "");
+    return Number.isFinite(t) && t >= since;
+  });
+}
+function buildExportPayload(studentFiles, assessmentReports, exportedAt) {
+  return {
+    exported_at: exportedAt || new Date().toISOString(),
+    student_files: Array.isArray(studentFiles) ? studentFiles : [],
+    assessment_reports: Array.isArray(assessmentReports) ? assessmentReports : []
+  };
+}
+/* Relatório criado no painel (ainda não existe no GEST_TE): gest_id
+   negativo, fora da faixa dos ids do GEST, para a frente C reconhecer
+   que nasceu no app e mapear na volta. */
+function newPanelReportGestId(now = Date.now()) {
+  return -Math.abs(Math.floor(now));
+}
+
+/* Escrita/leitura no Supabase (cliente injetado: testável com mock).
+   updated_at é gravado aqui também, para a exportação por data funcionar
+   mesmo se a tabela não tiver trigger de updated_at. */
+async function adminUpdateRow(client, table, matchColumn, matchValue, patch) {
+  const {data, error} = await client.from(table)
+    .update({...patch, updated_at: new Date().toISOString()})
+    .eq(matchColumn, matchValue).select().single();
+  if (error) throw new Error(error.message || `Erro ao salvar em ${table}.`);
+  return data;
+}
+const saveStudentFileRow = (client, gestId, patch) =>
+  adminUpdateRow(client, "student_files", "gest_id", gestId, patch);
+const saveReportRow = (client, id, patch) =>
+  adminUpdateRow(client, "assessment_reports", "id", id, patch);
+const saveAssessmentShared = (client, id, shared) =>
+  adminUpdateRow(client, "assessments", "id", id, {shared: Boolean(shared)});
+const savePhotoShared = (client, id, shared) =>
+  adminUpdateRow(client, "assessment_photos", "id", id,
+    {shared_with_student: Boolean(shared)});
+async function createReportRow(client, row) {
+  const {data, error} = await client.from("assessment_reports")
+    .insert(row).select().single();
+  if (error) throw new Error(error.message || "Erro ao criar o relatório.");
+  return data;
+}
+async function fetchExportData(client, sinceISO) {
+  const fetchTable = async (table) => {
+    let query = client.from(table).select("*");
+    if (sinceISO) query = query.gte("updated_at", sinceISO);
+    const {data, error} = await query.order("updated_at", {ascending: true});
+    if (error) throw new Error(error.message || `Erro ao ler ${table}.`);
+    return data || [];
+  };
+  const [studentFiles, assessmentReports] = await Promise.all([
+    fetchTable("student_files"), fetchTable("assessment_reports")
+  ]);
+  return buildExportPayload(studentFiles, assessmentReports);
+}
+/* ADMIN-FILE-END */
+
+/* ---------- Ficha do aluno no painel (Fase 1) ----------
+   Lista (busca/filtro/ordenação) -> ficha com abas Cadastro | Anamnese |
+   Avaliações | Treino. Tudo acionável ao toque no celular: interruptores
+   (ativo, aprovado, compartilhar), sim/não de um toque, seleção das
+   avaliações do relatório, gráfico por métrica, sessões expansíveis e
+   salvamento com retorno imediato (salvo/erro). */
+function adminEntries() {
+  return mergeStudentEntries(state.adminData?.students || [],
+    state.adminData?.studentFiles || []);
+}
+function selectedAdminEntry(entries) {
+  return entries.find((e) => e.key === state.selectedEntryKey) ||
+    entries.find((e) => e.active) || entries[0] || null;
+}
+function ensureAdminDrafts(entry) {
+  if (!entry || state.draftKey === entry.key) return;
+  state.draftKey = entry.key;
+  state.cadastroDirty = false;
+  state.anamDirty = false;
+  state.anamSection = "dados";
+  const f = entry.file;
+  state.cadastroDraft = {
+    name: f?.name || entry.name || "",
+    modality: f?.modality || "",
+    birth_date: String(f?.birth_date || "").slice(0, 10),
+    whatsapp: f?.whatsapp || "",
+    email: f?.email || "",
+    objective: f?.objective || "",
+    weekly_frequency: f?.weekly_frequency ?? "",
+    monthly_fee: f?.monthly_fee === null || f?.monthly_fee === undefined
+      ? "" : fmtMoneyBR(f.monthly_fee),
+    due_day: f?.due_day ?? "",
+    active: entry.active
+  };
+  state.anamDraft = normalizeAnamnesisDraft(f?.anamnesis || {});
+  /* Frequência mora no Cadastro; o espelho da anamnese acompanha. */
+  if (f?.weekly_frequency !== null && f?.weekly_frequency !== undefined) {
+    state.anamDraft.data.weeklyFrequency = f.weekly_frequency;
+  }
+}
+function entryRows(entry, rows) {
+  return (Array.isArray(rows) ? rows : []).filter((r) =>
+    (entry.studentId && String(r.student_id) === String(entry.studentId)) ||
+    (entry.gestId !== null && entry.gestId !== undefined &&
+     String(r.student_gest_id) === String(entry.gestId)));
+}
+function switchHtml(action, on, label, extraAttrs = "") {
+  return `<button type="button" class="switch ${on ? "on" : ""}" role="switch"
+    aria-checked="${on}" aria-label="${esc(label)}" data-action="${action}" ${extraAttrs}>
+    <span class="switch-track"><span class="switch-thumb"></span></span>
+    <span class="switch-label">${esc(label)}: <strong>${on ? "Sim" : "Não"}</strong></span>
+  </button>`;
+}
+function fileNoticeHtml() {
+  if (!state.fileNotice) return "";
+  return `<p class="file-notice ${state.fileNotice.kind === "error" ? "error" : "ok"}"
+    role="${state.fileNotice.kind === "error" ? "alert" : "status"}">${esc(state.fileNotice.text)}</p>`;
+}
+function setDraftPath(obj, path, value) {
+  const parts = String(path).split(".");
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!cur[parts[i]] || typeof cur[parts[i]] !== "object") cur[parts[i]] = {};
+    cur = cur[parts[i]];
+  }
+  cur[parts[parts.length - 1]] = value;
+}
+function getDraftPath(obj, path) {
+  return String(path).split(".").reduce((cur, p) => cur?.[p], obj);
+}
+
+function renderStudentListItems(entries) {
+  const visible = filterStudentEntries(entries, state.adminSearch, state.adminFilter);
+  if (!visible.length) {
+    return `<p class="muted">Nenhum aluno ${state.adminFilter === "ativos" ? "ativo" :
+      state.adminFilter === "inativos" ? "inativo" : ""}${state.adminSearch ? ` com “${esc(state.adminSearch)}” no nome` : ""}.</p>`;
+  }
+  return visible.map((e) => {
+    const f = e.file;
+    const parqYes = f ? normalizeAnamnesisDraft(f.anamnesis || {})
+      .parq.filter((a) => a === true).length : 0;
+    const meta = [
+      f?.modality || "",
+      f?.monthly_fee !== null && f?.monthly_fee !== undefined
+        ? `R$ ${fmtMoneyBR(f.monthly_fee)}${f.due_day ? ` · vence dia ${f.due_day}` : ""}` : "",
+      f?.weekly_frequency ? `${f.weekly_frequency}x/semana` : ""
+    ].filter(Boolean).join(" · ");
+    return `<button type="button" class="list-item ${state.selectedEntryKey === e.key ? "active" : ""}"
+      data-action="select-student" data-key="${esc(e.key)}"
+      aria-label="Abrir ficha de ${esc(e.name)}">
+      <strong>${esc(e.name)}</strong>
+      <span class="list-item-badges">
+        <span class="badge ${e.active ? "green" : ""}">${e.active ? "Ativo" : "Inativo"}</span>
+        ${parqYes ? `<span class="badge red">PAR-Q ⚠ ${parqYes} SIM</span>` : ""}
+        ${!e.file ? `<span class="badge amber">sem ficha do GEST_TE</span>` : ""}
+        ${e.file && !e.hasPortal ? `<span class="badge amber">sem acesso ao app</span>` : ""}
+      </span>
+      ${meta ? `<span class="list-item-meta">${esc(meta)}</span>` : ""}
+    </button>`;
+  }).join("");
+}
+
+function renderCadastroTab(entry) {
+  const d = state.cadastroDraft;
+  const hasFile = Boolean(entry.file);
+  const dis = hasFile ? "" : "disabled";
+  const emptyHint = (v) => String(v ?? "").trim() === ""
+    ? `<span class="field-hint">não registrado — confirmar</span>` : "";
+  const field = (key, label, attrs = "", hint = true) => `
+    <div><label for="cad-${key}">${label}</label>
+    <input id="cad-${key}" data-cadastro-field="${key}" value="${esc(d[key] ?? "")}" ${attrs}>
+    ${hint ? emptyHint(d[key]) : ""}</div>`;
+  const profile = entry.file?.profile && typeof entry.file.profile === "object"
+    ? entry.file.profile : {};
+  const profileLabels = [
+    ["nickname", "Apelido"], ["sex", "Sexo"], ["plan", "Plano"],
+    ["startDate", "Início"], ["paymentMethod", "Pagamento"],
+    ["packageTotal", "Pacote (total)"], ["packageDone", "Pacote (feitas)"],
+    ["packageAbsences", "Pacote (faltas)"], ["packageMakeups", "Pacote (reposições)"],
+    ["notes", "Observações do cadastro"]
+  ];
+  const profileItems = profileLabels
+    .filter(([k]) => profile[k] !== null && profile[k] !== undefined &&
+      String(profile[k]).trim() !== "" &&
+      !(k.startsWith("package") && Number(profile[k]) === 0))
+    .filter(([k], i, arr) => arr.findIndex(([, l]) => l ===
+      profileLabels.find(([kk]) => kk === k)[1]) === i);
+  return `
+  ${hasFile ? "" : `<div class="file-alert" role="note">
+    Este aluno ainda não tem ficha sincronizada do GEST_TE (student_files).
+    Nome e ativo já dá para editar aqui; os demais campos liberam quando a
+    sincronização criar a ficha dele.</div>`}
+  <div class="grid two">
+    ${field("name", "Nome", "", false)}
+    ${field("modality", "Modalidade", `${dis} placeholder="Ex.: Personal, Assessoria"`)}
+    ${field("birth_date", "Data de nascimento", `${dis} type="date"`)}
+    ${field("whatsapp", "WhatsApp", `${dis} inputmode="tel" autocomplete="tel" placeholder="Ex.: 54999990000"`)}
+    ${field("email", "E-mail", `${dis} type="email" autocomplete="email"`)}
+    ${field("objective", "Objetivo", `${dis} placeholder="Ex.: Emagrecimento, força…"`)}
+    <div><label for="cad-weekly_frequency">Frequência semanal (vezes)</label>
+      <select id="cad-weekly_frequency" data-cadastro-field="weekly_frequency" ${dis}>
+        <option value="">Não registrado</option>
+        ${[1,2,3,4,5,6,7].map((n) => `<option value="${n}" ${String(d.weekly_frequency) === String(n) ? "selected" : ""}>${n}x por semana</option>`).join("")}
+      </select>${emptyHint(d.weekly_frequency)}</div>
+    ${field("monthly_fee", "Mensalidade (R$)", `${dis} inputmode="decimal" placeholder="Ex.: 390,00"`)}
+    ${field("due_day", "Dia de vencimento", `${dis} inputmode="numeric" placeholder="1 a 31"`)}
+  </div>
+  <div class="switch-row">
+    ${switchHtml("toggle-cadastro-active", Boolean(d.active), "Aluno ativo")}
+    <span class="small muted">Inativo não entra no app com o código de acesso.</span>
+  </div>
+  ${profileItems.length ? `<div class="profile-readonly">
+    <h3>Do GEST_TE (somente leitura nesta fase)</h3>
+    <dl class="assess-kv">${profileItems.map(([k, label]) =>
+      `<div><dt>${esc(label)}</dt><dd>${esc(profile[k])}</dd></div>`).join("")}</dl>
+    <p class="small muted">Apelido, sexo, plano, início, pagamento, pacote e
+    observações continuam sendo editados no GEST_TE por enquanto; eles chegam
+    aqui na sincronização (profile).</p>
+  </div>` : ""}
+  <div class="save-row">
+    <button type="button" class="btn red" data-action="save-cadastro">
+      Salvar cadastro${state.cadastroDirty ? " •" : ""}</button>
+    ${state.cadastroDirty ? `<span class="small muted">Alterações não salvas</span>` : ""}
+  </div>`;
+}
+
+function renderAnamneseTab(entry) {
+  if (!entry.file) {
+    return `<div class="file-alert" role="note">A anamnese aparece aqui quando a
+      ficha deste aluno for sincronizada do GEST_TE (student_files).</div>`;
+  }
+  const draft = state.anamDraft;
+  const data = draft.data;
+  const progress = anamnesisProgressAdmin(draft);
+  const alerts = anamnesisAlertsAdmin(draft);
+  const parq = parqSummaryAdmin(draft);
+  const section = state.anamSection;
+
+  const yesNo = (path, label, detailHtml = "") => {
+    const value = getDraftPath(data, path);
+    const btn = (v, text) => `<button type="button" class="yesno-btn ${value === v ? (v ? "sel-yes" : "sel-no") : ""}"
+      aria-pressed="${value === v}" aria-label="${esc(label)}: ${text}"
+      data-action="anam-yesno" data-path="${esc(path)}" data-value="${v}">${text}</button>`;
+    return `<div class="yesno-field">
+      <div class="yesno-head"><span>${esc(label)}</span>
+      ${value === null || value === undefined ? `<span class="badge amber">não registrado — confirmar</span>` : ""}</div>
+      <div class="yesno-row">${btn(true, "Sim")}${btn(false, "Não")}</div>
+      ${detailHtml && (value === true || detailHtml.includes('value="') && !detailHtml.includes('value=""'))
+        ? `<div class="yesno-detail">${detailHtml}</div>` : ""}
+    </div>`;
+  };
+  const textField = (path, label, placeholder = "") => `
+    <div><label for="anam-${esc(path)}">${esc(label)}</label>
+    <input id="anam-${esc(path)}" data-anam-field="${esc(path)}"
+      value="${esc(getDraftPath(data, path) ?? "")}" placeholder="${esc(placeholder)}">
+    ${String(getDraftPath(data, path) ?? "").trim() === "" ? `<span class="field-hint">não registrado — confirmar</span>` : ""}</div>`;
+  const numField = (path, label, unit, placeholder = "") => `
+    <div><label for="anam-${esc(path)}">${esc(label)} (${esc(unit)})</label>
+    <input id="anam-${esc(path)}" data-anam-field="${esc(path)}" data-anam-number="1"
+      inputmode="decimal" value="${esc(getDraftPath(data, path) ?? "")}"
+      placeholder="${esc(placeholder)}">
+    ${getDraftPath(data, path) === null || getDraftPath(data, path) === undefined
+      ? `<span class="field-hint">não registrado — confirmar</span>` : ""}</div>`;
+  const textArea = (key, label, placeholder, rows = 3) => `
+    <div><label for="anam-text-${key}">${esc(label)}</label>
+    <textarea id="anam-text-${key}" data-anam-text="${key}" rows="${rows}"
+      placeholder="${esc(placeholder)}">${esc(draft[key] || "")}</textarea>
+    ${String(draft[key] || "").trim() === "" ? `<span class="field-hint">não registrado — confirmar</span>` : ""}</div>`;
+
+  let body = "";
+  if (section === "dados") {
+    body = `<p class="small muted">Nome, nascimento, WhatsApp e e-mail ficam na aba
+      Cadastro — aqui só o que é da anamnese. A frequência semanal também fica no
+      Cadastro (uma vez só).</p>
+      <div class="grid two">
+        ${textField("address", "Endereço", "Rua, número, bairro, cidade")}
+        ${textField("cpf", "CPF", "000.000.000-00")}
+      </div>`;
+  } else if (section === "historico") {
+    body = `
+      <div><label for="anam-lastMedicalVisit">Data da última consulta médica</label>
+      <input id="anam-lastMedicalVisit" type="date" data-anam-field="lastMedicalVisit"
+        value="${esc(data.lastMedicalVisit || "")}">
+      ${!data.lastMedicalVisit ? `<span class="field-hint">não registrado — confirmar</span>` : ""}</div>
+      ${yesNo("surgery", "Já fez alguma cirurgia?",
+        textField("surgeryDetail", "Qual cirurgia? Quando? Há restrição?", "Ex.: joelho direito em 2023, liberado sem impacto"))}
+      ${yesNo("fracture", "Já teve alguma fratura?",
+        textField("fractureDetail", "Qual o local da fratura? Quando?", "Ex.: tornozelo esquerdo em 2020"))}
+      ${yesNo("cardiovascularDisease", "Doença cardiovascular?",
+        textField("cardiovascularDetail", "Qual? Em acompanhamento?", "Ex.: arritmia em acompanhamento com cardiologista"))}
+      ${textArea("examsClearance", "Exames / liberação médica (quando houver)",
+        "Ex.: liberação do cardiologista com restrição… Sem exame de rotina obrigatório.", 2)}`;
+  } else if (section === "saude") {
+    const imc = data.weightKg != null && data.heightCm
+      ? (data.weightKg / ((data.heightCm / 100) ** 2)).toFixed(1).replace(".", ",") : null;
+    body = `<div class="grid two">
+      ${numField("weightKg", "Peso", "kg", "Ex.: 72,5")}
+      ${numField("heightCm", "Altura", "cm", "Ex.: 168")}
+      ${numField("tmbKcal", "TMB", "kcal/dia", "Ex.: 1650")}
+      ${numField("restingHr", "FC de repouso", "bpm", "Ex.: 62")}
+      ${numField("bpSystolic", "PA de repouso — sistólica", "mmHg", "Ex.: 120")}
+      ${numField("bpDiastolic", "PA de repouso — diastólica", "mmHg", "Ex.: 80")}
+      ${numField("fastingGlucose", "Glicemia de jejum", "mg/dL", "Ex.: 92")}
+      ${textField("healthPlan", "Plano de saúde", "Qual plano? (ou “não tem”)")}
+    </div>
+    ${imc ? `<p class="small muted">IMC calculado: <strong>${imc} kg/m²</strong></p>` : ""}`;
+  } else if (section === "patologias") {
+    const subtypes = `<div><span class="lbl-like">Qual(is)? (siglas da ficha)</span>
+      <div class="chip-row">${ADMIN_PSYCH_SUBTYPES.map((code) => {
+        const on = data.psychiatric.subtypes.includes(code);
+        return `<button type="button" class="chip ${on ? "on" : ""}" aria-pressed="${on}"
+          aria-label="Transtorno ${code}" data-action="anam-subtype" data-code="${code}">${code}</button>`;
+      }).join("")}</div></div>
+      ${textField("psychiatric.detail", "Detalhe (qual, em acompanhamento?)", "Ex.: ansiedade em acompanhamento")}`;
+    const diabetesType = `<div><span class="lbl-like">É diabetes tipo I?</span>
+      <div class="yesno-row">
+        <button type="button" class="yesno-btn ${data.diabetesType1 === true ? "sel-yes" : ""}"
+          aria-pressed="${data.diabetesType1 === true}" data-action="anam-yesno"
+          data-path="diabetesType1" data-value="true">Sim, tipo I</button>
+        <button type="button" class="yesno-btn ${data.diabetesType1 === false ? "sel-no" : ""}"
+          aria-pressed="${data.diabetesType1 === false}" data-action="anam-yesno"
+          data-path="diabetesType1" data-value="false">Não é tipo I</button>
+      </div></div>`;
+    body = `
+      ${yesNo("hypertension.has", "Hipertensão?")}
+      ${yesNo("diabetes.has", "Diabetes?", diabetesType)}
+      ${yesNo("cholesterol.has", "Colesterol alto?")}
+      ${yesNo("psychiatric.has", "Transtorno psiquiátrico?", subtypes)}
+      ${textArea("medication", "Medicação em uso (todas, numa lista só)",
+        "Liste todas as medicações em uso, de qualquer patologia. Se não usa nenhuma, escreva “não usa”.")}`;
+  } else if (section === "habitos") {
+    body = `
+      <div class="yesno-field"><div class="yesno-head"><span>Nível de atividade física</span>
+      ${!data.activityLevel ? `<span class="badge amber">não registrado — confirmar</span>` : ""}</div>
+      <div class="chip-row">${ADMIN_ACTIVITY_LEVELS.map((level) =>
+        `<button type="button" class="chip ${data.activityLevel === level ? "on" : ""}"
+          aria-pressed="${data.activityLevel === level}" data-action="anam-activity"
+          data-level="${esc(level)}">${esc(level)}</button>`).join("")}</div></div>
+      ${yesNo("smoker", "Fumante?",
+        numField("cigarettesPerDay", "Quantidade diária", "cigarros/dia", "Ex.: 10"))}
+      ${yesNo("stressed", "Sente-se estressado(a)?")}
+      ${yesNo("alcohol", "Ingere álcool?",
+        textField("alcoholFrequency", "Frequência", "Ex.: fins de semana, 2x por semana") +
+        textField("alcoholQuantity", "Quantidade", "Ex.: 2–3 cervejas por vez"))}
+      ${textArea("adherence", "Comportamento e adesão",
+        "Gosta de treinar? Histórico de largar os treinos e por quê? Sono, preferências…")}`;
+  } else if (section === "parq") {
+    body = `<p class="small muted">Questionário PAR-Q de prontidão para atividade
+      física. Qualquer <strong>SIM</strong> é alerta para avaliação/liberação médica
+      antes de intensificar — indicativo para a sua decisão, sem diagnóstico e sem
+      bloqueio automático.</p>
+      <div><label for="anam-parq-date">Data da resposta do PAR-Q</label>
+      <input id="anam-parq-date" type="date" data-anam-parq-date="1"
+        value="${esc(draft.parqDate || "")}"></div>
+      ${ADMIN_PARQ_QUESTIONS.map((q, i) => yesNo(`parq:${i}`, `${i + 1}. ${q}`)).join("")}
+      <div class="parq-result ${parq.level}" role="status">${parq.level === "alert" ? "⚠ " : parq.level === "ok" ? "✓ " : ""}${esc(parq.text)}</div>`;
+  } else {
+    body = `
+      <div class="alerts-box"><h3>Alertas para a prescrição</h3>
+      ${alerts.length ? `<ul>${alerts.map((a) => `<li role="alert">⚠ ${esc(a)}</li>`).join("")}</ul>`
+        : `<p class="small muted">Nenhum alerta das respostas registradas até aqui.${progress.pct < 100 ? " Complete as seções para o resumo ficar confiável." : ""}</p>`}
+      </div>
+      ${textArea("observations", "Observações da anamnese (texto livre)",
+        "O que não coube nas seções: lesões, dores, restrições, experiência com treino… do seu jeito.", 5)}`;
+  }
+
+  return `
+  <div class="anam-head">
+    <div class="row spread"><strong>Anamnese interativa + PAR-Q</strong>
+    <span class="badge red">${progress.pct}% · ${progress.answered}/${progress.total}</span></div>
+    <div class="progress" role="progressbar" aria-valuenow="${progress.pct}"
+      aria-valuemin="0" aria-valuemax="100" aria-label="Progresso da anamnese">
+      <div style="width:${progress.pct}%"></div></div>
+    <p class="small muted">Toque em Sim ou Não; o detalhe abre só quando é Sim.
+    Cada informação aparece uma vez só. Pergunta sem resposta é “não registrado —
+    confirmar”, nunca “sem problema”.</p>
+    ${alerts.length ? `<div class="file-alert error" role="alert">⚠ ${esc(alerts[0])}${alerts.length > 1 ? ` (+${alerts.length - 1} alerta(s) na seção 7)` : ""}</div>` : ""}
+  </div>
+  <div class="tabs anam-sections" role="tablist" aria-label="Seções da anamnese">
+    ${ADMIN_ANAM_SECTIONS.map((s) => `<button type="button" role="tab"
+      aria-selected="${section === s.id}" class="tab ${section === s.id ? "active" : ""}"
+      data-action="anam-section" data-section="${s.id}">${esc(s.label)}${s.id === "parq" && parq.yes ? ` ⚠ ${parq.yes} SIM` : ""}</button>`).join("")}
+  </div>
+  <div class="anam-body">${body}</div>
+  <div class="save-row">
+    <button type="button" class="btn red" data-action="save-anamnese">
+      Salvar anamnese${state.anamDirty ? " •" : ""}</button>
+    ${state.anamDirty ? `<span class="small muted">Alterações não salvas</span>` : ""}
+  </div>`;
+}
+
+function renderAdminAssessmentsTab(entry) {
+  const d = state.adminData;
+  const rows = entryRows(entry, d.assessments)
+    .sort((a, b) => String(b.assessed_on).localeCompare(String(a.assessed_on)));
+  const reports = entryRows(entry, d.assessmentReports)
+    .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")));
+  const photos = entryRows(entry, d.assessmentPhotos);
+  const normalized = rows.map((r, i) =>
+    normalizeAssessment({...r, waist_hip_ratio: r.whr ?? r.waist_hip_ratio}, i));
+  const evolution = assessmentEvolution(normalized);
+  const availableMetrics = ASSESS_METRICS.filter((m) =>
+    assessmentMetricSeries(normalized, m.key).length);
+  const activeMetric = availableMetrics.some((m) => m.key === state.assessmentMetric)
+    ? state.assessmentMetric : availableMetrics[0]?.key;
+  const canCreateReport = Boolean(entry.studentId && entry.gestId !== null &&
+    entry.gestId !== undefined);
+  const reportEditor = (report) => {
+    const selected = new Set((report.assessment_gest_ids || []).map(String));
+    return `<article class="report-editor" id="report-${esc(report.id)}">
+      <div class="row spread">
+        <h3>${esc(report.title || "Relatório sem título")}</h3>
+        <span class="badge ${report.approved ? "green" : "amber"}">
+          ${report.approved ? "Aprovado — aluno vê" : "Rascunho — aluno não vê"}</span>
+      </div>
+      <label for="report-title-${esc(report.id)}">Título</label>
+      <input id="report-title-${esc(report.id)}" value="${esc(report.title || "")}">
+      <label for="report-period-${esc(report.id)}">Período</label>
+      <input id="report-period-${esc(report.id)}" value="${esc(report.period_label || "")}"
+        placeholder="Ex.: 10/08/2026 a 14/12/2026">
+      <label for="report-steps-${esc(report.id)}">Próximos passos (um por linha)</label>
+      <textarea id="report-steps-${esc(report.id)}" rows="3">${esc(report.next_steps || "")}</textarea>
+      <span class="lbl-like">Avaliações que entram na comparação</span>
+      ${rows.length ? `<div class="check-list">${rows.map((r) => {
+        const n = normalized.find((a) => String(a.id) === String(r.id));
+        return `<label class="check-item">
+          <input type="checkbox" data-report-assessment="${esc(report.id)}"
+            value="${esc(r.gest_id)}" ${selected.has(String(r.gest_id)) ? "checked" : ""}>
+          <span>${esc(n?.dateLabel || r.assessed_on)} — ${esc(n?.label || r.type)}${r.weight_kg ? ` · ${esc(String(r.weight_kg).replace(".", ","))} kg` : ""}</span>
+        </label>`;
+      }).join("")}</div>` : `<p class="small muted">Este aluno ainda não tem avaliações sincronizadas.</p>`}
+      <div class="save-row">
+        <button type="button" class="btn red small" data-action="save-report"
+          data-id="${esc(report.id)}">Salvar relatório</button>
+        ${switchHtml("toggle-report-approved", Boolean(report.approved),
+          "Aprovado para o aluno", `data-id="${esc(report.id)}"`)}
+      </div>
+      <p class="small muted">Só relatório aprovado aparece na aba Avaliações do aluno.
+      Aprovar/desaprovar já salva o que estiver editado acima.</p>
+    </article>`;
+  };
+  return `
+  ${evolution.length ? `<section aria-label="Evolução do aluno">
+    <h3>Evolução</h3>
+    <div class="assess-evolution">${evolution.map((card) =>
+      `<article class="assess-evolution-card">
+        <span class="assess-evolution-label">${esc(card.label)}</span>
+        <strong>${esc(aFmtUnit(card.latest, card.unit, card.decimals))}</strong>
+        <span class="assess-evolution-delta">${card.delta === null
+          ? "primeira avaliação registrada"
+          : `${esc(aFmtDelta(card.delta, card.unit, card.decimals))} desde ${esc(card.firstDateLabel)}`}</span>
+        <span class="assess-evolution-date">última em ${esc(card.latestDateLabel)}</span>
+      </article>`).join("")}</div>
+    ${activeMetric ? `<div class="tabs assess-metric-tabs" role="tablist" aria-label="Métrica do gráfico">
+      ${availableMetrics.map((m) => `<button type="button" class="tab ${m.key === activeMetric ? "active" : ""}"
+        data-action="set-assessment-metric" data-metric="${esc(m.key)}"
+        aria-pressed="${m.key === activeMetric}">${esc(m.label)}</button>`).join("")}
+      </div>${renderAssessChart(normalized, activeMetric)}` : ""}
+  </section>` : ""}
+  <section aria-label="Relatórios do aluno">
+    <div class="row spread"><h3>Relatórios</h3>
+    <button type="button" class="btn red small" data-action="create-report"
+      ${canCreateReport ? "" : "disabled"}>Novo relatório</button></div>
+    ${canCreateReport ? "" : `<p class="small muted">Para criar relatório aqui, o aluno precisa
+      ter ficha do GEST_TE e acesso ao app (student_id). Relatórios existentes dá para
+      editar e aprovar mesmo assim.</p>`}
+    ${reports.length ? reports.map(reportEditor).join("")
+      : `<p class="muted">Nenhum relatório para este aluno ainda.</p>`}
+  </section>
+  <section aria-label="Histórico de avaliações">
+    <h3>Histórico de avaliações</h3>
+    ${rows.length ? `<div class="assess-history">${rows.map((r, i) => {
+      const a = normalized[i];
+      const chips = [
+        a.weightKg !== null ? aFmtUnit(a.weightKg, "kg") : "",
+        a.bodyFatPct !== null ? `${aFmt(a.bodyFatPct, 1)}% de gordura` : ""
+      ].filter(Boolean);
+      return `<details class="assess-item" ${i === 0 ? "open" : ""}>
+        <summary><span class="assess-item-main">
+          <strong>${esc(a.dateLabel || "Sem data")}</strong><span>${esc(a.label)}</span></span>
+          ${chips.length ? `<span class="assess-item-chips">${chips.map((c) =>
+            `<span class="badge">${esc(c)}</span>`).join("")}</span>` : ""}</summary>
+        <div class="assess-detail">${renderAssessmentDetail(a)}
+          <div class="switch-row">${switchHtml("toggle-assessment-shared",
+            r.shared !== false, "Aparece para o aluno", `data-id="${esc(r.id)}"`)}
+          </div>
+        </div></details>`;
+    }).join("")}</div>`
+    : `<p class="muted">Nenhuma avaliação sincronizada para este aluno ainda.
+       As avaliações são criadas no GEST_TE e chegam aqui na sincronização.</p>`}
+  </section>
+  ${photos.length ? `<section aria-label="Fotos posturais">
+    <h3>Fotos posturais (privadas)</h3>
+    ${photos.map((p) => `<div class="photo-row">
+      <span>${esc(p.caption || p.kind || "Foto postural")}</span>
+      ${switchHtml("toggle-photo-shared", Boolean(p.shared_with_student),
+        "Compartilhar com o aluno", `data-id="${esc(p.id)}"`)}
+    </div>`).join("")}
+    <p class="small muted">Foto só aparece para o aluno com o interruptor ligado.
+    A imagem em si continua no caminho privado; anexar foto nova é no GEST_TE nesta fase.</p>
+  </section>` : ""}
+  <p class="assess-disclaimer">${esc(ASSESS_DISCLAIMER)}</p>`;
+}
+
+function renderTreinoTab(entry) {
+  const d = state.adminData;
+  if (!entry.hasPortal) {
+    return `<div class="file-alert" role="note">Este aluno ainda não tem acesso ao
+      app (sem registro em students/código). O treino dele é montado no GEST_TE;
+      quando o acesso for criado e sincronizado, treino e sessões aparecem aqui.</div>`;
+  }
+  const studentWorkouts = d.workouts.filter((w) => w.student_id === entry.studentId)
+    .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const workout = studentWorkouts.find((w) => w.id === state.selectedAdminWorkoutId) ||
+    studentWorkouts[0];
+  if (workout) state.selectedAdminWorkoutId = workout.id;
+  const workoutExercises = workout ? d.workoutExercises
+    .filter((we) => we.workout_id === workout.id)
+    .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0)) : [];
+  const exerciseById = Object.fromEntries(d.exercises.map((e) => [e.id, e]));
+  const groups = ["TODOS", ...new Set(d.exercises.map((e) => e.muscle_group))].sort();
+  const library = d.exercises.filter((e) =>
+    state.exerciseGroupFilter === "TODOS" || e.muscle_group === state.exerciseGroupFilter);
+  const sessions = d.sessions.filter((s) => s.student_id === entry.studentId)
+    .sort((a, b) => new Date(b.started_at) - new Date(a.started_at));
+  return `
+  <section aria-label="Treinos do aluno">
+    <div class="row spread"><h3>Treinos do aluno</h3>
+    <button type="button" class="btn red small" data-action="create-workout">Novo treino</button></div>
+    <div class="tabs">${studentWorkouts.map((w) =>
+      `<button type="button" class="tab ${workout?.id === w.id ? "active" : ""}"
+        data-action="select-admin-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}</div>
+    ${workout ? `
+      <div class="grid two">
+        <div><label>Nome</label><input data-workout-field="name" value="${esc(workout.name)}"></div>
+        <div><label>Título</label><input data-workout-field="title" value="${esc(workout.title || "")}"></div>
+        <div><label>Microciclo (nome)</label><input data-workout-field="microcycle_name" value="${esc(workout.microcycle_name || "")}" placeholder="Ex.: Corretivo de fortalecimento"></div>
+        <div><label>Microciclo — início</label><input type="date" data-workout-field="microcycle_starts_on" value="${esc(String(workout.microcycle_starts_on || "").slice(0, 10))}"></div>
+        <div><label>Microciclo — fim</label><input type="date" data-workout-field="microcycle_ends_on" value="${esc(String(workout.microcycle_ends_on || "").slice(0, 10))}"></div>
+        <div><label>Objetivo</label><input data-workout-field="objective" value="${esc(workout.objective || "")}"></div>
+        <div><label>Aquecimento</label><input data-workout-field="warmup" value="${esc(workout.warmup || "")}"></div>
+        <div><label>Cardio semanal (min)</label><input type="number" min="0" step="5" data-workout-field="cardio_weekly_minutes" value="${workout.cardio_weekly_minutes ?? ""}" placeholder="—"></div>
+        <div><label>Mobilidade</label><input data-workout-field="mobility" value="${esc(workout.mobility || "")}" placeholder="Vazio = não aparece para o aluno"></div>
+      </div>
+      <p class="small muted">Editar um campo já salva (ao sair do campo) e aparece para o aluno ao entrar novamente.</p>
+      <h3>Exercícios</h3>
+      ${workoutExercises.map((we, i) => {
+        const ex = exerciseById[we.exercise_id] || {};
+        return `<div class="card" style="box-shadow:none">
+          <div class="row spread"><strong>${i + 1}. ${esc(ex.name || "Exercício removido")}</strong>
+          <span class="badge">${esc(ex.muscle_group || "")}</span></div>
+          <div class="inline-fields">
+            <div><label>Séries</label><input type="number" min="1" max="20" data-we-field="sets" data-id="${we.id}" value="${we.sets}"></div>
+            <div><label>Reps</label><input data-we-field="reps" data-id="${we.id}" value="${esc(we.reps)}"></div>
+            <div><label>Carga kg</label><input type="number" step="0.5" min="0" data-we-field="prescribed_load_kg" data-id="${we.id}" value="${we.prescribed_load_kg ?? ""}"></div>
+            <div><label>Descanso s</label><input type="number" min="0" step="5" data-we-field="rest_seconds" data-id="${we.id}" value="${we.rest_seconds}"></div>
+            <div><label>Ordem</label><input type="number" data-we-field="sort_order" data-id="${we.id}" value="${we.sort_order}"></div>
+            <div><label>Bloco (grupo)</label><input type="number" min="1" step="1" data-we-field="biset_group" data-id="${we.id}" value="${we.biset_group ?? ""}" placeholder="—" title="Mesmo número em exercícios seguidos = bloco com fluxo automático: 2 = bi-set, 3 = tri-set, 4+ = superset/circuito. Vazio = fora de bloco."></div>
+          </div>
+          <button type="button" class="btn light small" data-action="remove-workout-exercise" data-id="${we.id}" style="margin-top:10px">Remover do treino</button>
+        </div>`;
+      }).join("") || "<p>Nenhum exercício neste treino.</p>"}
+      <h3>Adicionar da biblioteca</h3>
+      <div class="grid two">
+        <div><label>Grupamento</label><select id="library-group">
+          ${groups.map((g) => `<option ${g === state.exerciseGroupFilter ? "selected" : ""}>${esc(g)}</option>`).join("")}
+        </select></div>
+        <div><label>Exercício</label><select id="library-exercise">
+          ${library.map((e) => `<option value="${e.id}">${esc(e.name)} (${esc(e.muscle_group)})</option>`).join("")}
+        </select></div>
+      </div>
+      <button type="button" class="btn" data-action="add-workout-exercise" style="margin-top:12px">Adicionar ao treino</button>
+    ` : "<p>Crie o primeiro treino deste aluno.</p>"}
+  </section>
+  <section aria-label="Biblioteca de exercícios">
+    <h3>Biblioteca de exercícios</h3>
+    <p class="muted small">${d.exercises.length} exercícios cadastrados.</p>
+    <div class="grid two">
+      <div><label>Nome</label><input id="new-ex-name"></div>
+      <div><label>Grupo</label><input id="new-ex-group" placeholder="PEITO"></div>
+      <div><label>URL do GIF</label><input id="new-ex-gif" placeholder="assets/gifs/... ou https://..."></div>
+      <div><label>URL do vídeo</label><input id="new-ex-video" placeholder="https://..."></div>
+    </div>
+    <button type="button" class="btn ghost" data-action="create-exercise" style="margin-top:12px">Cadastrar exercício</button>
+  </section>
+  <section aria-label="Sessões registradas">
+    <h3>Sessões registradas</h3>
+    ${sessions.length ? sessions.map((s) => {
+      const w = d.workouts.find((x) => x.id === s.workout_id);
+      const logs = d.setLogs.filter((l) => l.session_id === s.id);
+      return `<details class="card" style="box-shadow:none">
+        <summary><strong>${esc(w?.name || "Treino")}</strong> — ${fmtDate(s.started_at)}
+          <span class="badge">${fmtTime(s.total_seconds || 0)}</span>
+          <span class="badge">PSE ${s.session_rpe ?? "—"}</span>
+          <span class="badge">${logs.length} séries</span></summary>
+        ${s.comment ? `<p><strong>Comentário:</strong> ${esc(s.comment)}</p>` : ""}
+        <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead><tbody>
+        ${logs.sort((a, b) => a.set_number - b.set_number).map((l) => {
+          const we = d.workoutExercises.find((x) => x.id === l.workout_exercise_id);
+          const ex = we ? exerciseById[we.exercise_id] : null;
+          return `<tr><td>${esc(ex?.name || "Exercício")}</td><td>${l.set_number}</td><td>${l.load_kg ?? "—"} kg</td><td>${fmtTime(l.duration_seconds || 0)}</td><td>${l.rpe ?? "—"}</td></tr>`;
+        }).join("")}
+        </tbody></table></div>
+      </details>`;
+    }).join("") : "<p>Nenhuma sessão registrada para este aluno ainda.</p>"}
+  </section>`;
+}
+
 function renderAdmin() {
   if (!adminLoggedIn()) {
     return `
@@ -1803,136 +2916,108 @@ function renderAdmin() {
     </section>`;
   }
   if (!state.adminData) {
-    return `<section class="card"><h2>Carregando painel...</h2><p class="muted">Buscando alunos, biblioteca, treinos e sessões.</p></section>`;
+    return `<section class="card"><h2>Carregando painel...</h2><p class="muted">Buscando alunos, fichas, biblioteca, treinos e sessões.</p></section>`;
   }
 
-  const d = state.adminData;
-  const student = d.students.find(s => s.id === state.selectedStudentId) || d.students[0];
-  if (student) state.selectedStudentId = student.id;
-  const studentWorkouts = student ? d.workouts.filter(w => w.student_id === student.id)
-    .sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)) : [];
-  const workout = studentWorkouts.find(w => w.id === state.selectedAdminWorkoutId) || studentWorkouts[0];
-  if (workout) state.selectedAdminWorkoutId = workout.id;
-  const workoutExercises = workout ? d.workoutExercises.filter(we => we.workout_id === workout.id)
-    .sort((a,b)=>(a.sort_order||0)-(b.sort_order||0)) : [];
-  const exerciseById = Object.fromEntries(d.exercises.map(e=>[e.id,e]));
-  const groups = ["TODOS", ...new Set(d.exercises.map(e=>e.muscle_group))].sort();
-  const library = d.exercises.filter(e => state.exerciseGroupFilter === "TODOS" || e.muscle_group === state.exerciseGroupFilter);
-  const sessions = student ? d.sessions.filter(s => s.student_id === student.id)
-    .sort((a,b)=>new Date(b.started_at)-new Date(a.started_at)) : [];
+  const entries = adminEntries();
+  const entry = selectedAdminEntry(entries);
+  if (entry) {
+    state.selectedEntryKey = entry.key;
+    state.selectedStudentId = entry.hasPortal ? entry.studentId : null;
+    ensureAdminDrafts(entry);
+  }
+  const counts = {
+    ativos: entries.filter((e) => e.active).length,
+    inativos: entries.filter((e) => !e.active).length,
+    todos: entries.length
+  };
+  const tab = state.adminTab;
+  const tabBtn = (id, label) => `<button type="button" role="tab" aria-selected="${tab === id}"
+    class="tab ${tab === id ? "active" : ""}" data-action="admin-tab" data-tab="${id}">${label}</button>`;
 
   return `
   <section class="hero"><h1>Painel do Tiago</h1>
-  <p>${BACKEND ? "Conectado ao Supabase. Atualizações de treino aparecem para o aluno ao entrar novamente; sessões do aluno aparecem aqui." : "Demonstração local: nada aqui sincroniza com outro aparelho."}</p></section>
+  <p>${BACKEND ? "Conectado ao Supabase. Toque num aluno para abrir a ficha: cadastro, anamnese, avaliações e treino editáveis no celular." : "Demonstração local: nada aqui sincroniza com outro aparelho."}</p></section>
   <div class="row spread" style="margin:14px 0">
     <span class="badge ${BACKEND ? "green" : "amber"}">${BACKEND ? "Backend conectado" : "Modo demonstração"}</span>
     <span class="row" style="gap:8px;align-items:flex-start">${renderInstallButton()}<button class="btn ghost small" data-action="admin-logout">Sair do painel</button></span>
   </div>
+  ${state.adminFilesError ? `<div class="file-alert error" role="alert">${esc(state.adminFilesError)}</div>` : ""}
+
+  <section class="card export-card" aria-label="Exportar alterações">
+    <div class="row spread"><h2>Exportar alterações</h2>
+    <button type="button" class="btn red small" data-action="export-changes">Exportar alterações</button></div>
+    <p class="small muted">Baixa um JSON com as fichas (student_files) e relatórios
+    (assessment_reports) alterados no período, para sincronizar de volta ao GEST_TE.</p>
+    <div class="grid two">
+      <div><label for="export-range">Período</label>
+        <select id="export-range">
+          <option value="30" ${state.exportRange === "30" ? "selected" : ""}>Últimos 30 dias</option>
+          <option value="90" ${state.exportRange === "90" ? "selected" : ""}>Últimos 90 dias</option>
+          <option value="tudo" ${state.exportRange === "tudo" ? "selected" : ""}>Tudo</option>
+          <option value="data" ${state.exportRange === "data" ? "selected" : ""}>Desde uma data…</option>
+        </select></div>
+      ${state.exportRange === "data" ? `<div><label for="export-since">Alterado desde</label>
+        <input id="export-since" type="date" value="${esc(state.exportSinceDate)}"></div>` : ""}
+    </div>
+    ${state.exportNotice ? `<p class="small" role="status">${esc(state.exportNotice)}</p>` : ""}
+  </section>
 
   <div class="admin-layout">
     <aside>
-      <section class="card">
+      <section class="card" aria-label="Lista de alunos">
         <h2>Alunos</h2>
-        ${d.students.map(s=>`<button class="list-item ${student?.id===s.id?"active":""}" data-action="select-student" data-id="${s.id}">
-          <strong>${esc(s.name)}</strong><br><span class="badge ${s.active?"green":""}">${s.active?"Ativo":"Inativo"}</span>
-        </button>`).join("") || "<p>Nenhum aluno.</p>"}
-        <label for="new-student-name">Novo aluno</label>
-        <input id="new-student-name" placeholder="Nome do aluno">
-        <button class="btn red" data-action="create-student" style="margin-top:10px">Criar e gerar código</button>
-        ${state.generatedCode ? `<p><strong>Código gerado — entregue ao aluno e guarde agora:</strong></p><div class="codebox">${esc(state.generatedCode)}</div><p class="small muted">Ele não fica visível depois; se perder, gere outro.</p>` : ""}
-      </section>
-
-      ${student ? `<section class="card">
-        <h2>${esc(student.name)}</h2>
-        <div class="row">
-          <button class="btn ghost small" data-action="rotate-code" data-id="${student.id}">Gerar novo código</button>
-          <button class="btn light small" data-action="toggle-student" data-id="${student.id}">${student.active ? "Desativar" : "Ativar"}</button>
+        <label for="admin-search">Buscar por nome</label>
+        <input id="admin-search" type="search" autocomplete="off"
+          placeholder="Digite parte do nome…" value="${esc(state.adminSearch)}">
+        <div class="tabs" role="tablist" aria-label="Filtro de alunos">
+          ${[["ativos", `Ativos (${counts.ativos})`],
+             ["inativos", `Inativos (${counts.inativos})`],
+             ["todos", `Todos (${counts.todos})`]].map(([id, label]) =>
+            `<button type="button" role="tab" aria-selected="${state.adminFilter === id}"
+              class="tab ${state.adminFilter === id ? "active" : ""}"
+              data-action="admin-filter" data-filter="${id}">${label}</button>`).join("")}
         </div>
-        <p class="small muted">Gerar novo código invalida o anterior imediatamente.</p>
-      </section>` : ""}
+        <div id="admin-student-list">${renderStudentListItems(entries)}</div>
+        <label for="new-student-name">Novo aluno (acesso ao app)</label>
+        <input id="new-student-name" placeholder="Nome do aluno">
+        <button type="button" class="btn red" data-action="create-student" style="margin-top:10px">Criar e gerar código</button>
+        <p class="small muted">Aluno novo criado aqui ganha acesso e treino na hora;
+        a ficha completa (cadastro/anamnese) nasce no GEST_TE e chega na sincronização.</p>
+      </section>
     </aside>
 
     <div>
-      <section class="card">
-        <div class="row spread"><h2>Treinos do aluno</h2>
-        <button class="btn red small" data-action="create-workout">Novo treino</button></div>
-        <div class="tabs">${studentWorkouts.map(w=>`<button class="tab ${workout?.id===w.id?"active":""}" data-action="select-admin-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}</div>
-        ${workout ? `
-          <div class="grid two">
-            <div><label>Nome</label><input data-workout-field="name" value="${esc(workout.name)}"></div>
-            <div><label>Título</label><input data-workout-field="title" value="${esc(workout.title || "")}"></div>
-            <div><label>Microciclo (nome)</label><input data-workout-field="microcycle_name" value="${esc(workout.microcycle_name || "")}" placeholder="Ex.: Corretivo de fortalecimento"></div>
-            <div><label>Microciclo — início</label><input type="date" data-workout-field="microcycle_starts_on" value="${esc(String(workout.microcycle_starts_on || "").slice(0,10))}"></div>
-            <div><label>Microciclo — fim</label><input type="date" data-workout-field="microcycle_ends_on" value="${esc(String(workout.microcycle_ends_on || "").slice(0,10))}"></div>
-            <div><label>Objetivo</label><input data-workout-field="objective" value="${esc(workout.objective || "")}"></div>
-            <div><label>Aquecimento</label><input data-workout-field="warmup" value="${esc(workout.warmup || "")}"></div>
-            <div><label>Cardio semanal (min)</label><input type="number" min="0" step="5" data-workout-field="cardio_weekly_minutes" value="${workout.cardio_weekly_minutes ?? ""}" placeholder="—"></div>
-            <div><label>Mobilidade</label><input data-workout-field="mobility" value="${esc(workout.mobility || "")}" placeholder="Vazio = não aparece para o aluno"></div>
+      ${entry ? `<section class="card ficha" id="admin-ficha" aria-label="Ficha de ${esc(entry.name)}">
+        <div class="ficha-head">
+          <div>
+            <h2>${esc(entry.name)}</h2>
+            <span class="list-item-badges">
+              <span class="badge ${entry.active ? "green" : ""}">${entry.active ? "Ativo" : "Inativo"}</span>
+              ${entry.file?.modality ? `<span class="badge">${esc(entry.file.modality)}</span>` : ""}
+              ${!entry.file ? `<span class="badge amber">sem ficha do GEST_TE</span>` : ""}
+              ${entry.file && !entry.hasPortal ? `<span class="badge amber">sem acesso ao app</span>` : ""}
+            </span>
           </div>
-          <h3>Exercícios</h3>
-          ${workoutExercises.map((we,i)=>{
-            const ex = exerciseById[we.exercise_id] || {};
-            return `<div class="card" style="box-shadow:none">
-              <div class="row spread"><strong>${i+1}. ${esc(ex.name || "Exercício removido")}</strong>
-              <span class="badge">${esc(ex.muscle_group || "")}</span></div>
-              <div class="inline-fields">
-                <div><label>Séries</label><input type="number" min="1" max="20" data-we-field="sets" data-id="${we.id}" value="${we.sets}"></div>
-                <div><label>Reps</label><input data-we-field="reps" data-id="${we.id}" value="${esc(we.reps)}"></div>
-                <div><label>Carga kg</label><input type="number" step="0.5" min="0" data-we-field="prescribed_load_kg" data-id="${we.id}" value="${we.prescribed_load_kg ?? ""}"></div>
-                <div><label>Descanso s</label><input type="number" min="0" step="5" data-we-field="rest_seconds" data-id="${we.id}" value="${we.rest_seconds}"></div>
-                <div><label>Ordem</label><input type="number" data-we-field="sort_order" data-id="${we.id}" value="${we.sort_order}"></div>
-                <div><label>Bloco (grupo)</label><input type="number" min="1" step="1" data-we-field="biset_group" data-id="${we.id}" value="${we.biset_group ?? ""}" placeholder="—" title="Mesmo número em exercícios seguidos = bloco com fluxo automático: 2 = bi-set, 3 = tri-set, 4+ = superset/circuito. Vazio = fora de bloco."></div>
-              </div>
-              <button class="btn light small" data-action="remove-workout-exercise" data-id="${we.id}" style="margin-top:10px">Remover do treino</button>
-            </div>`;
-          }).join("") || "<p>Nenhum exercício neste treino.</p>"}
-
-          <h3>Adicionar da biblioteca</h3>
-          <div class="grid two">
-            <div><label>Grupamento</label><select id="library-group">
-              ${groups.map(g=>`<option ${g===state.exerciseGroupFilter?"selected":""}>${esc(g)}</option>`).join("")}
-            </select></div>
-            <div><label>Exercício</label><select id="library-exercise">
-              ${library.map(e=>`<option value="${e.id}">${esc(e.name)} (${esc(e.muscle_group)})</option>`).join("")}
-            </select></div>
+          <div class="ficha-actions">
+            ${entry.hasPortal ? `<button type="button" class="btn ghost small" data-action="rotate-code" data-id="${entry.studentId}">Gerar novo código</button>` : ""}
+            <button type="button" class="btn light small" data-action="toggle-entry" data-key="${esc(entry.key)}">${entry.active ? "Desativar" : "Ativar"}</button>
+            <button type="button" class="btn ghost small" data-action="admin-tab" data-tab="treino">Editar treino</button>
           </div>
-          <button class="btn" data-action="add-workout-exercise" style="margin-top:12px">Adicionar ao treino</button>
-        ` : "<p>Crie o primeiro treino deste aluno.</p>"}
-      </section>
-
-      <section class="card">
-        <h2>Biblioteca de exercícios</h2>
-        <p class="muted small">${d.exercises.length} exercícios cadastrados. Para importar a biblioteca completa depois, os GIFs podem ficar como arquivos do site ou URLs públicas.</p>
-        <div class="grid two">
-          <div><label>Nome</label><input id="new-ex-name"></div>
-          <div><label>Grupo</label><input id="new-ex-group" placeholder="PEITO"></div>
-          <div><label>URL do GIF</label><input id="new-ex-gif" placeholder="assets/gifs/... ou https://..."></div>
-          <div><label>URL do vídeo</label><input id="new-ex-video" placeholder="https://..."></div>
         </div>
-        <button class="btn ghost" data-action="create-exercise" style="margin-top:12px">Cadastrar exercício</button>
-      </section>
-
-      <section class="card">
-        <h2>Sessões registradas</h2>
-        ${sessions.length ? sessions.map(s=>{
-          const w = d.workouts.find(x=>x.id===s.workout_id);
-          const logs = d.setLogs.filter(l=>l.session_id===s.id);
-          return `<details class="card" style="box-shadow:none">
-            <summary><strong>${esc(w?.name || "Treino")}</strong> — ${fmtDate(s.started_at)}
-              <span class="badge">${fmtTime(s.total_seconds || 0)}</span>
-              <span class="badge">PSE ${s.session_rpe ?? "—"}</span>
-              <span class="badge">${logs.length} séries</span></summary>
-            ${s.comment ? `<p><strong>Comentário:</strong> ${esc(s.comment)}</p>` : ""}
-            <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead><tbody>
-            ${logs.sort((a,b)=>a.set_number-b.set_number).map(l=>{
-              const we = d.workoutExercises.find(x=>x.id===l.workout_exercise_id);
-              const ex = we ? exerciseById[we.exercise_id] : null;
-              return `<tr><td>${esc(ex?.name || "Exercício")}</td><td>${l.set_number}</td><td>${l.load_kg ?? "—"} kg</td><td>${fmtTime(l.duration_seconds || 0)}</td><td>${l.rpe ?? "—"}</td></tr>`;
-            }).join("")}
-            </tbody></table></div>
-          </details>`;
-        }).join("") : "<p>Nenhuma sessão registrada para este aluno ainda.</p>"}
-      </section>
+        ${entry.hasPortal ? `<p class="small muted">Gerar novo código invalida o anterior imediatamente.</p>` : ""}
+        ${state.generatedCode ? `<p><strong>Código gerado — entregue ao aluno e guarde agora:</strong></p><div class="codebox">${esc(state.generatedCode)}</div><p class="small muted">Ele não fica visível depois; se perder, gere outro.</p>` : ""}
+        ${fileNoticeHtml()}
+        <div class="tabs ficha-tabs" role="tablist" aria-label="Ficha do aluno">
+          ${tabBtn("cadastro", "Cadastro")}${tabBtn("anamnese", "Anamnese")}
+          ${tabBtn("avaliacoes", "Avaliações")}${tabBtn("treino", "Treino")}
+        </div>
+        ${tab === "cadastro" ? renderCadastroTab(entry)
+          : tab === "anamnese" ? renderAnamneseTab(entry)
+          : tab === "avaliacoes" ? renderAdminAssessmentsTab(entry)
+          : renderTreinoTab(entry)}
+      </section>` : `<section class="card"><h2>Nenhum aluno</h2>
+        <p>Crie o primeiro aluno na lista ao lado ou sincronize as fichas do GEST_TE.</p></section>`}
     </div>
   </div>`;
 }
@@ -1954,13 +3039,18 @@ function portalFromDemo(code) {
 
 async function loadAdminData() {
   if (!BACKEND) {
+    state.adminFilesError = "";
     state.adminData = {
       students: demoDb.students.map(({access_code, ...s}) => s),
       exercises: demoDb.exercises,
       workouts: demoDb.workouts,
       workoutExercises: demoDb.workoutExercises,
       sessions: demoDb.sessions,
-      setLogs: demoDb.setLogs
+      setLogs: demoDb.setLogs,
+      studentFiles: demoDb.studentFiles || [],
+      assessments: demoDb.assessments || [],
+      assessmentReports: demoDb.assessmentReports || [],
+      assessmentPhotos: demoDb.assessmentPhotos || []
     };
     return;
   }
@@ -1972,13 +3062,29 @@ async function loadAdminData() {
     sb.from("sessions").select("id,student_id,workout_id,started_at,ended_at,total_seconds,session_rpe,comment,status").order("started_at",{ascending:false}),
     sb.from("set_logs").select("id,session_id,workout_exercise_id,set_number,load_kg,duration_seconds,rpe,completed_at")
   ];
-  const results = await Promise.all(queries);
+  /* Ficha (student_files) e avaliações: leitura tolerante. Se a tabela
+     ainda não foi criada/sincronizada, o painel continua funcionando
+     (lista, código, treino, sessões) e avisa, em vez de travar tudo. */
+  const fileQueries = [
+    sb.from("student_files").select("gest_id,student_id,active,name,modality,birth_date,whatsapp,email,objective,weekly_frequency,monthly_fee,due_day,profile,anamnesis,updated_at,gest_synced_at").order("name"),
+    sb.from("assessments").select("id,gest_id,student_id,student_gest_id,type,assessed_on,weight_kg,height_m,body_fat_pct,fat_mass_kg,lean_mass_kg,bmi,whr,data,conclusion,notes,shared,updated_at").order("assessed_on",{ascending:false}),
+    sb.from("assessment_reports").select("id,gest_id,student_id,student_gest_id,title,period_label,next_steps,approved,assessment_gest_ids,data,updated_at").order("updated_at",{ascending:false}),
+    sb.from("assessment_photos").select("id,gest_id,assessment_id,assessment_gest_id,student_id,student_gest_id,kind,caption,shared_with_student,updated_at")
+  ];
+  const [results, fileResults] = await Promise.all([
+    Promise.all(queries), Promise.all(fileQueries)
+  ]);
   const failed = results.find(r=>r.error);
   if (failed) throw new Error(failed.error.message);
   const [students,exercises,workouts,workoutExercises,sessions,setLogs] = results.map(r=>r.data || []);
-  state.adminData = {students,exercises,workouts,workoutExercises,sessions,setLogs};
+  const [studentFiles,assessments,assessmentReports,assessmentPhotos] =
+    fileResults.map(r=>r.error ? [] : (r.data || []));
+  state.adminFilesError = fileResults[0].error
+    ? "As fichas do GEST_TE (student_files) ainda não estão disponíveis no Supabase: lista, código, treino e sessões funcionam; cadastro/anamnese liberam depois da sincronização."
+    : "";
+  state.adminData = {students,exercises,workouts,workoutExercises,sessions,setLogs,
+    studentFiles,assessments,assessmentReports,assessmentPhotos};
 }
-
 async function refreshAdmin(message) {
   await loadAdminData();
   render();
@@ -2286,11 +3392,13 @@ async function createStudent() {
       if (error) throw error;
       state.generatedCode = data.access_code;
       state.selectedStudentId = data.id;
+      state.selectedEntryKey = `s:${data.id}`;
     } else {
       const student = {id:uid(),name,active:true,access_code:generateCode()};
       demoDb.students.push(student); saveDemoDb();
       state.generatedCode = student.access_code;
       state.selectedStudentId = student.id;
+      state.selectedEntryKey = `s:${student.id}`;
     }
     await refreshAdmin("Aluno criado. Entregue o código gerado.");
   } catch (e) { toast(e.message || "Erro ao criar aluno."); }
@@ -2320,6 +3428,226 @@ async function updateTable(table, id, patch, demoArray) {
     const row = demoArray.find(x=>x.id===id);
     if (row) Object.assign(row,patch);
     saveDemoDb();
+  }
+}
+
+
+/* ---------- Ações da ficha do aluno ---------- */
+function currentAdminEntry() {
+  const entries = adminEntries();
+  const entry = selectedAdminEntry(entries);
+  if (entry) ensureAdminDrafts(entry);
+  return entry;
+}
+async function reloadAdminKeepingNotice(notice) {
+  state.draftKey = null;
+  await loadAdminData();
+  state.fileNotice = notice;
+  render();
+  if (notice) toast(notice.text);
+}
+function demoTouch(row) { row.updated_at = new Date().toISOString(); }
+
+async function saveCadastro() {
+  const entry = currentAdminEntry();
+  if (!entry) return;
+  const {errors, patch} = validateCadastro(state.cadastroDraft);
+  if (errors.length) {
+    state.fileNotice = {kind:"error", text: errors.join(" ")};
+    render();
+    return;
+  }
+  try {
+    if (entry.file) {
+      /* Frequência mora no Cadastro; espelha em anamnesis.data.weeklyFrequency
+         para o GEST_TE não ver dois valores diferentes. */
+      const anam = buildAnamnesisJson(entry.file.anamnesis || {},
+        {...state.anamDraft,
+         data: {...state.anamDraft.data, weeklyFrequency: patch.weekly_frequency}});
+      const fullPatch = {...patch, anamnesis: anam};
+      if (BACKEND) {
+        await saveStudentFileRow(sb, entry.gestId, fullPatch);
+      } else {
+        const row = demoDb.studentFiles.find((f) => String(f.gest_id) === String(entry.gestId));
+        if (row) { Object.assign(row, fullPatch); demoTouch(row); }
+        saveDemoDb();
+      }
+    }
+    /* Nome/ativo também no acesso ao app, para o aluno ver o nome certo
+       e o código respeitar ativo/inativo. */
+    if (entry.hasPortal) {
+      await updateTable("students", entry.studentId,
+        {name: patch.name, active: patch.active}, demoDb?.students || []);
+    }
+    await reloadAdminKeepingNotice({kind:"ok",
+      text: `Cadastro de ${patch.name} salvo.`});
+  } catch (e) {
+    state.fileNotice = {kind:"error",
+      text: `Não foi possível salvar o cadastro: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+
+async function saveAnamnese() {
+  const entry = currentAdminEntry();
+  if (!entry?.file) return;
+  try {
+    const json = buildAnamnesisJson(entry.file.anamnesis || {}, state.anamDraft);
+    if (BACKEND) {
+      await saveStudentFileRow(sb, entry.gestId, {anamnesis: json});
+    } else {
+      const row = demoDb.studentFiles.find((f) => String(f.gest_id) === String(entry.gestId));
+      if (row) { row.anamnesis = json; demoTouch(row); }
+      saveDemoDb();
+    }
+    await reloadAdminKeepingNotice({kind:"ok",
+      text: `Anamnese de ${entry.name} salva.`});
+  } catch (e) {
+    state.fileNotice = {kind:"error",
+      text: `Não foi possível salvar a anamnese: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+
+async function toggleEntryActive(entry) {
+  const next = !entry.active;
+  try {
+    if (entry.file) {
+      if (BACKEND) await saveStudentFileRow(sb, entry.gestId, {active: next});
+      else {
+        const row = demoDb.studentFiles.find((f) => String(f.gest_id) === String(entry.gestId));
+        if (row) { row.active = next; demoTouch(row); }
+        saveDemoDb();
+      }
+    }
+    if (entry.hasPortal) {
+      await updateTable("students", entry.studentId, {active: next},
+        demoDb?.students || []);
+    }
+    await reloadAdminKeepingNotice({kind:"ok",
+      text: next ? `${entry.name} ativado.` : `${entry.name} desativado.`});
+  } catch (e) {
+    state.fileNotice = {kind:"error",
+      text: `Não foi possível ${next ? "ativar" : "desativar"}: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+
+function reportPatchFromEditor(reportId) {
+  const title = $(`#report-title-${CSS.escape(reportId)}`)?.value.trim() || "";
+  const period = $(`#report-period-${CSS.escape(reportId)}`)?.value.trim() || "";
+  const steps = $(`#report-steps-${CSS.escape(reportId)}`)?.value.trim() || "";
+  const ids = $$(`[data-report-assessment="${CSS.escape(reportId)}"]:checked`)
+    .map((el) => Number(el.value)).filter((n) => Number.isFinite(n));
+  return {title: title || null, period_label: period || null,
+    next_steps: steps || null, assessment_gest_ids: ids};
+}
+async function saveReport(reportId, flipApproved = false) {
+  const report = state.adminData.assessmentReports
+    .find((r) => String(r.id) === String(reportId));
+  if (!report) return;
+  const patch = reportPatchFromEditor(reportId);
+  if (flipApproved) patch.approved = !report.approved;
+  try {
+    if (BACKEND) {
+      await saveReportRow(sb, report.id, patch);
+    } else {
+      const row = demoDb.assessmentReports.find((r) => String(r.id) === String(report.id));
+      if (row) { Object.assign(row, patch); demoTouch(row); }
+      saveDemoDb();
+    }
+    const approvedNow = flipApproved ? patch.approved : report.approved;
+    await reloadAdminKeepingNotice({kind:"ok", text: flipApproved
+      ? (approvedNow ? "Relatório aprovado: agora o aluno vê na aba Avaliações."
+                     : "Relatório desaprovado: o aluno não vê mais.")
+      : "Relatório salvo."});
+  } catch (e) {
+    state.fileNotice = {kind:"error",
+      text: `Não foi possível salvar o relatório: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+async function createReport() {
+  const entry = currentAdminEntry();
+  if (!entry?.studentId || entry.gestId === null || entry.gestId === undefined) return;
+  const row = {
+    id: uid(), gest_id: newPanelReportGestId(),
+    student_id: entry.studentId, student_gest_id: entry.gestId,
+    title: "Novo relatório", period_label: null, next_steps: null,
+    approved: false, assessment_gest_ids: [], data: {}
+  };
+  try {
+    if (BACKEND) {
+      const {id, ...insertRow} = row;
+      await createReportRow(sb, insertRow);
+    } else {
+      demoDb.assessmentReports.push({...row, updated_at: new Date().toISOString()});
+      saveDemoDb();
+    }
+    state.adminTab = "avaliacoes";
+    await reloadAdminKeepingNotice({kind:"ok",
+      text: "Relatório criado como rascunho. Edite, selecione as avaliações e aprove para o aluno ver."});
+  } catch (e) {
+    state.fileNotice = {kind:"error",
+      text: `Não foi possível criar o relatório: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+async function toggleShared(kind, id) {
+  const isPhoto = kind === "photo";
+  const list = isPhoto ? state.adminData.assessmentPhotos : state.adminData.assessments;
+  const row = list.find((r) => String(r.id) === String(id));
+  if (!row) return;
+  const next = isPhoto ? !row.shared_with_student : row.shared === false;
+  try {
+    if (BACKEND) {
+      if (isPhoto) await savePhotoShared(sb, row.id, next);
+      else await saveAssessmentShared(sb, row.id, next);
+    } else {
+      const demoRow = (isPhoto ? demoDb.assessmentPhotos : demoDb.assessments)
+        .find((r) => String(r.id) === String(row.id));
+      if (demoRow) {
+        if (isPhoto) demoRow.shared_with_student = next; else demoRow.shared = next;
+        demoTouch(demoRow);
+      }
+      saveDemoDb();
+    }
+    await reloadAdminKeepingNotice({kind:"ok", text: isPhoto
+      ? (next ? "Foto compartilhada com o aluno." : "Foto não compartilhada com o aluno.")
+      : (next ? "Avaliação aparece para o aluno." : "Avaliação oculta para o aluno.")});
+  } catch (e) {
+    state.fileNotice = {kind:"error",
+      text: `Não foi possível alterar: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+
+async function exportChanges() {
+  try {
+    const since = exportSinceISO(state.exportRange, state.exportSinceDate);
+    const payload = BACKEND
+      ? await fetchExportData(sb, since)
+      : buildExportPayload(
+          filterChangedSince(demoDb.studentFiles || [], since),
+          filterChangedSince(demoDb.assessmentReports || [], since));
+    const blob = new Blob([JSON.stringify(payload, null, 2)],
+      {type: "application/json"});
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `alteracoes-treino-te-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 4000);
+    state.exportNotice =
+      `Exportado: ${payload.student_files.length} ficha(s) e ` +
+      `${payload.assessment_reports.length} relatório(s) alterado(s) no período.`;
+    render();
+    toast("Alterações exportadas em JSON.");
+  } catch (e) {
+    state.exportNotice = `Não foi possível exportar: ${e.message || "tente de novo."}`;
+    render();
   }
 }
 
@@ -2563,11 +3891,80 @@ document.addEventListener("click", async (event) => {
     else if (action === "admin-login" || action === "admin-demo-login") await adminLogin();
     else if (action === "admin-logout") {
       if (BACKEND) await sb.auth.signOut();
-      state.adminUser = null; state.adminDemo = false; state.adminData = null; render();
+      state.adminUser = null; state.adminDemo = false; state.adminData = null;
+      state.selectedEntryKey = null; state.draftKey = null;
+      state.cadastroDraft = null; state.anamDraft = null;
+      state.fileNotice = null; state.exportNotice = ""; render();
     }
     else if (action === "select-student") {
-      state.selectedStudentId = el.dataset.id; state.selectedAdminWorkoutId = null; state.generatedCode = ""; render();
+      state.selectedEntryKey = el.dataset.key;
+      state.selectedAdminWorkoutId = null; state.generatedCode = "";
+      state.fileNotice = null; state.draftKey = null;
+      if (state.adminTab === "treino") state.adminTab = "cadastro";
+      render();
+      requestAnimationFrame(() => {
+        if (window.innerWidth <= 860) {
+          document.getElementById("admin-ficha")
+            ?.scrollIntoView?.({behavior:"smooth",block:"start"});
+        }
+      });
     }
+    else if (action === "admin-filter") { state.adminFilter = el.dataset.filter; render(); }
+    else if (action === "admin-tab") { state.adminTab = el.dataset.tab; render(); }
+    else if (action === "toggle-entry") {
+      const entry = adminEntries().find((e) => e.key === el.dataset.key);
+      if (entry) await toggleEntryActive(entry);
+    }
+    else if (action === "toggle-cadastro-active") {
+      currentAdminEntry();
+      state.cadastroDraft.active = !state.cadastroDraft.active;
+      state.cadastroDirty = true; render();
+    }
+    else if (action === "save-cadastro") await saveCadastro();
+    else if (action === "save-anamnese") await saveAnamnese();
+    else if (action === "anam-section") { state.anamSection = el.dataset.section; render(); }
+    else if (action === "anam-yesno") {
+      currentAdminEntry();
+      const path = el.dataset.path;
+      const value = el.dataset.value === "true";
+      if (path.startsWith("parq:")) {
+        const i = Number(path.slice(5));
+        state.anamDraft.parq[i] = state.anamDraft.parq[i] === value ? null : value;
+        if (state.anamDraft.parq[i] !== null && !state.anamDraft.parqDate) {
+          state.anamDraft.parqDate = new Date().toISOString().slice(0, 10);
+        }
+      } else {
+        const current = getDraftPath(state.anamDraft.data, path);
+        setDraftPath(state.anamDraft.data, path, current === value ? null : value);
+        if (path === "diabetes.has") {
+          const has = getDraftPath(state.anamDraft.data, path);
+          if (has === false) state.anamDraft.data.diabetesType1 = false;
+          else if (has === null) state.anamDraft.data.diabetesType1 = null;
+        }
+      }
+      state.anamDirty = true; render();
+    }
+    else if (action === "anam-subtype") {
+      currentAdminEntry();
+      const list = state.anamDraft.data.psychiatric.subtypes;
+      const code = el.dataset.code;
+      state.anamDraft.data.psychiatric.subtypes = list.includes(code)
+        ? list.filter((c) => c !== code) : [...list, code];
+      state.anamDirty = true; render();
+    }
+    else if (action === "anam-activity") {
+      currentAdminEntry();
+      const level = el.dataset.level;
+      state.anamDraft.data.activityLevel =
+        state.anamDraft.data.activityLevel === level ? "" : level;
+      state.anamDirty = true; render();
+    }
+    else if (action === "create-report") await createReport();
+    else if (action === "save-report") await saveReport(el.dataset.id);
+    else if (action === "toggle-report-approved") await saveReport(el.dataset.id, true);
+    else if (action === "toggle-assessment-shared") await toggleShared("assessment", el.dataset.id);
+    else if (action === "toggle-photo-shared") await toggleShared("photo", el.dataset.id);
+    else if (action === "export-changes") await exportChanges();
     else if (action === "create-student") await createStudent();
     else if (action === "rotate-code") await rotateCode(el.dataset.id);
     else if (action === "toggle-student") {
@@ -2634,6 +4031,12 @@ document.addEventListener("change", async (event) => {
   const el = event.target;
   try {
     if (el.id === "library-group") { state.exerciseGroupFilter = el.value; render(); }
+    else if (el.id === "export-range") { state.exportRange = el.value; render(); }
+    else if (el.matches("[data-cadastro-field]")) {
+      currentAdminEntry();
+      state.cadastroDraft[el.dataset.cadastroField] = el.value;
+      state.cadastroDirty = true;
+    }
     else if (el.matches("[data-load-input]")) {
       state.loadDrafts[el.dataset.loadInput] = num(el.value);
       if (state.session) {
@@ -2671,9 +4074,46 @@ document.addEventListener("change", async (event) => {
 });
 
 document.addEventListener("input", (event) => {
-  if (event.target.id === "session-comment" && state.session) {
-    state.session.comment = event.target.value;
+  const el = event.target;
+  if (el.id === "session-comment" && state.session) {
+    state.session.comment = el.value;
     saveCurrentSession();
+  }
+  else if (el.id === "admin-search") {
+    state.adminSearch = el.value;
+    /* Só a lista re-renderiza: o campo de busca não perde o foco. */
+    const list = document.getElementById("admin-student-list");
+    if (list) list.innerHTML = renderStudentListItems(adminEntries());
+  }
+  else if (el.id === "export-since") {
+    state.exportSinceDate = el.value;
+  }
+  else if (el.matches?.("[data-cadastro-field]")) {
+    currentAdminEntry();
+    state.cadastroDraft[el.dataset.cadastroField] = el.value;
+    state.cadastroDirty = true;
+  }
+  else if (el.matches?.("[data-anam-field]")) {
+    currentAdminEntry();
+    const path = el.dataset.anamField;
+    if (el.dataset.anamNumber) {
+      const n = parseDecimalBR(el.value);
+      setDraftPath(state.anamDraft.data, path,
+        n === null || Number.isNaN(n) ? null : n);
+    } else {
+      setDraftPath(state.anamDraft.data, path, el.value);
+    }
+    state.anamDirty = true;
+  }
+  else if (el.matches?.("[data-anam-text]")) {
+    currentAdminEntry();
+    state.anamDraft[el.dataset.anamText] = el.value;
+    state.anamDirty = true;
+  }
+  else if (el.matches?.("[data-anam-parq-date]")) {
+    currentAdminEntry();
+    state.anamDraft.parqDate = el.value;
+    state.anamDirty = true;
   }
 });
 

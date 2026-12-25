@@ -424,3 +424,68 @@ html.student-page .workout-guide .guide-line{margin:2px 0;text-align:left}
 html.student-page .assess-report-period{color:var(--red-text);font-weight:850;text-align:left;margin:4px 0}
 .assess-table{min-width:340px}
 html.student-page .assess-disclaimer{color:var(--faint);font-size:.78rem;text-align:center;margin:14px 8px 4px}
+
+/* Ficha do aluno no painel (Fase 1): lista com busca/filtro, abas
+   Cadastro|Anamnese|Avaliações|Treino, interruptores e sim/não de um
+   toque. Mesmo visual do portal: cinza escuro, vermelho suave, texto
+   normal, celular primeiro. */
+.export-card>h2{text-align:left;margin:0}
+.admin-layout aside .card>h2{text-align:left}
+#admin-search{margin-bottom:4px}
+.list-item{display:block}
+.list-item-badges{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.list-item-meta{display:block;color:var(--muted);font-size:.8rem;font-weight:700;margin-top:5px}
+.ficha-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ficha-head h2{margin:0;text-align:left}
+.ficha-actions{display:flex;gap:8px;flex-wrap:wrap}
+.ficha-tabs{gap:6px;margin-top:10px}
+.ficha-tabs .tab{flex:1;text-align:center;padding:8px 6px;min-height:40px}
+.ficha h3{margin:18px 0 8px}
+.field-hint{display:block;color:var(--faint);font-size:.74rem;font-weight:700;margin-top:3px}
+.lbl-like{display:block;font-weight:750;margin:14px 0 6px}
+.file-notice{border-radius:12px;padding:10px 12px;font-weight:750;text-align:left}
+.file-notice.ok{background:var(--green-soft);border:1px solid var(--green-line);color:var(--ink)}
+.file-notice.error{background:#472326;border:1px solid var(--red-bright);color:var(--ink)}
+.file-alert{border:1px solid #e5c15c;background:var(--amber);color:var(--amber-ink);border-radius:12px;padding:10px 12px;font-weight:700;margin:12px 0;text-align:left}
+.file-alert.error{border-color:var(--red-bright);background:#472326;color:var(--ink)}
+.save-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:16px}
+.switch-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-top:14px}
+.switch{display:inline-flex;align-items:center;gap:9px;background:transparent;border:0;color:var(--ink);padding:6px 2px;min-height:44px;text-align:left}
+.switch-track{flex:0 0 auto;width:52px;height:30px;border-radius:999px;background:var(--surface-3);border:1px solid var(--line);position:relative;transition:.2s}
+.switch-thumb{position:absolute;top:3px;left:3px;width:22px;height:22px;border-radius:50%;background:#ececea;transition:.2s}
+.switch.on .switch-track{background:var(--green);border-color:var(--green-line)}
+.switch.on .switch-thumb{left:25px;background:#fff}
+.switch:focus-visible{outline:3px solid rgba(229,72,77,.35);outline-offset:2px;border-radius:12px}
+.switch-label{font-weight:750}
+.profile-readonly{margin-top:16px}
+.anam-head{margin-top:6px}
+.anam-sections{gap:6px}
+.anam-sections .tab{padding:6px 11px;min-height:36px;font-size:.82rem}
+.anam-body{display:grid;gap:10px}
+.yesno-field{border:1px solid var(--line-soft);border-radius:14px;background:#2e2e2e;padding:12px}
+.yesno-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;font-weight:750}
+.yesno-row{display:flex;gap:8px;margin-top:10px}
+.yesno-btn{flex:1;min-height:44px;border-radius:12px;border:1.5px solid var(--line);background:var(--surface-2);color:var(--muted);font-weight:850}
+.yesno-btn.sel-yes{background:var(--red);border-color:var(--red-bright);color:#fff;box-shadow:var(--neon-glow)}
+.yesno-btn.sel-no{background:#ececea;border-color:#ececea;color:#1b1b1b}
+.yesno-detail{margin-top:6px}
+.chip-row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+.chip{min-height:40px;padding:7px 14px;border-radius:999px;border:1.5px solid var(--line);background:var(--surface-2);color:var(--muted);font-weight:800}
+.chip.on{background:var(--red);border-color:var(--red-bright);color:#fff;box-shadow:var(--neon-glow)}
+.parq-result{border:1px solid var(--line-soft);border-radius:14px;background:#2e2e2e;padding:12px;font-weight:700;text-align:left}
+.parq-result.alert{border-color:var(--red-bright);background:#472326}
+.parq-result.ok{border-color:var(--green-line);background:var(--green-soft)}
+.alerts-box{border:1px solid var(--line-soft);border-radius:14px;background:#2e2e2e;padding:12px}
+.alerts-box h3{margin-top:0}
+.alerts-box ul{margin:8px 0;padding-left:0;list-style:none;display:grid;gap:8px}
+.alerts-box li{border:1px solid var(--red-bright);background:#472326;border-radius:11px;padding:9px 11px;font-weight:700}
+.report-editor{border:1px solid var(--line-soft);border-radius:16px;background:#2e2e2e;padding:14px;margin:12px 0}
+.report-editor h3{margin:0}
+.check-list{display:grid;gap:8px;margin-top:6px}
+.check-item{display:flex;align-items:center;gap:10px;border:1px solid var(--line-soft);border-radius:12px;background:var(--surface-2);padding:10px 12px;margin:0;font-weight:700;cursor:pointer}
+.check-item input{width:22px;height:22px;flex:0 0 auto;accent-color:var(--red)}
+.photo-row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;border:1px solid var(--line-soft);border-radius:12px;background:#2e2e2e;padding:10px 12px;margin:8px 0}
+@media(max-width:640px){
+  .ficha-tabs .tab{font-size:.82rem}
+  .ficha-actions .btn{flex:1}
+}
