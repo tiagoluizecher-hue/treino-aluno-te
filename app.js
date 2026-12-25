@@ -556,6 +556,62 @@ function scrollToFinishCard() {
   });
 }
 
+/* ---------- PWA: instalar na tela inicial ----------
+   Botão discreto na entrada do aluno e no topo do treino. No Android/Chrome
+   usa o prompt nativo (beforeinstallprompt); sem prompt (iPhone/Safari ou
+   navegador que não oferece), mostra instruções curtas. Já instalado
+   (display-mode standalone / navigator.standalone), o botão some. */
+let deferredInstallPrompt = null;
+window.addEventListener("beforeinstallprompt", (event) => {
+  event.preventDefault();
+  deferredInstallPrompt = event;
+});
+window.addEventListener("appinstalled", () => {
+  deferredInstallPrompt = null;
+  state.installHelp = false;
+  $$(".install-wrap").forEach((el) => el.remove());
+  toast("Treino TE instalado na tela inicial.");
+});
+function isInstalledApp() {
+  return window.matchMedia?.("(display-mode: standalone)").matches ||
+    window.navigator.standalone === true;
+}
+function renderInstallButton() {
+  if (isInstalledApp()) return "";
+  return `<div class="install-wrap">
+    <button type="button" class="btn ghost small install-btn" data-action="install-app"
+            aria-expanded="${state.installHelp ? "true" : "false"}">Instalar na tela inicial</button>
+    ${state.installHelp ? `<div class="install-help" role="note">
+      <p><strong>Android:</strong> toque no menu ⋮ do navegador e em “Instalar app” ou “Adicionar à tela inicial”.</p>
+      <p><strong>iPhone:</strong> toque em Compartilhar e depois em “Adicionar à Tela de Início”.</p>
+      <p>Depois é só abrir pelo ícone <strong>Treino TE</strong>, como um aplicativo.</p>
+    </div>` : ""}
+  </div>`;
+}
+async function installApp() {
+  if (deferredInstallPrompt) {
+    const promptEvent = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    await promptEvent.prompt();
+    const choice = await promptEvent.userChoice.catch(() => null);
+    if (choice?.outcome === "accepted") state.installHelp = false;
+    render();
+    return;
+  }
+  // Sem prompt nativo: alterna as instruções, preservando o código digitado.
+  const codeInput = $("#access-code");
+  if (codeInput) state.accessCode = codeInput.value;
+  state.installHelp = !state.installHelp;
+  render();
+}
+function registerServiceWorker() {
+  const secure = location.protocol === "https:" ||
+    ["localhost", "127.0.0.1"].includes(location.hostname);
+  if (!secure || !("serviceWorker" in navigator)) return;
+  // Caminho relativo: funciona na subpasta do GitHub Pages (/treino-aluno-te/).
+  navigator.serviceWorker.register("sw.js", {scope: "./"}).catch(() => {});
+}
+
 function renderStudent() {
   if (!state.portal) {
     return `
@@ -570,6 +626,7 @@ function renderStudent() {
              placeholder="${BACKEND ? "TE-XXXX-XXXX" : DEMO_CODE}" value="${esc(state.accessCode)}">
       <p class="muted small">O código identifica somente o seu treino. Não compartilhe com outras pessoas.</p>
       <button class="btn red" data-action="student-login" ${state.busy ? "disabled" : ""}>Entrar no meu treino</button>
+      ${renderInstallButton()}
     </section>`;
   }
 
@@ -577,7 +634,8 @@ function renderStudent() {
   if (!workout) {
     return `<section class="card"><h2>Olá, ${esc(state.portal.student.name)}</h2>
       <p>Ainda não há treino ativo para você. Fale com o Tiago.</p>
-      <button class="btn ghost" data-action="student-logout">Sair</button></section>`;
+      <button class="btn ghost" data-action="student-logout">Sair</button>
+      ${renderInstallButton()}</section>`;
   }
   state.selectedWorkoutId = workout.id;
   const totalSets = workout.exercises.reduce((a,e) => a + Number(e.sets || 0), 0);
@@ -596,7 +654,10 @@ function renderStudent() {
     <div class="tabs student-workout-tabs" role="tablist" aria-label="Treinos do microciclo">
       ${state.portal.workouts.map(w => `<button class="tab ${w.id === workout.id ? "active" : ""}" data-action="select-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}
     </div>
-    <button class="btn ghost small" data-action="student-logout">Sair</button>
+    <div class="row" style="gap:8px;align-items:flex-start">
+      ${renderInstallButton()}
+      <button class="btn ghost small" data-action="student-logout">Sair</button>
+    </div>
   </div>
 
   <section class="student-sticky-header" aria-label="Cabeçalho do treino">
@@ -1406,6 +1467,7 @@ document.addEventListener("click", async (event) => {
       // nem previne a navegação da âncora (target="_top").
       saveCurrentSession();
     }
+    else if (action === "install-app") await installApp();
     else if (action === "student-login") await studentLogin();
     else if (action === "student-logout") {
       state.portal = null; state.accessCode = ""; state.session = null; state.summary = null;
@@ -1775,4 +1837,5 @@ setInterval(() => {
     }
   }
   render();
+  registerServiceWorker();
 })();

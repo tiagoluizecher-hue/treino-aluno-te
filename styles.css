@@ -364,3 +364,11 @@ details summary{cursor:pointer}
 .workout-guide{margin:10px 0 2px;padding:9px 12px;border:1px solid var(--line-soft);border-left:3px solid var(--red-bright);border-radius:12px;background:var(--surface)}
 html.student-page .workout-guide .guide-line{margin:2px 0;text-align:left}
 .workout-guide .guide-line strong{color:var(--ink)}
+
+/* Instalar na tela inicial (PWA): botão discreto + instruções curtas. */
+.install-wrap{margin-top:12px;text-align:center}
+.install-btn{border-color:var(--line);color:var(--muted)}
+.install-help{margin:10px auto 0;max-width:460px;text-align:left;background:var(--surface-2);border:1px solid var(--line-soft);border-radius:14px;padding:10px 14px}
+.install-help p{margin:6px 0;font-size:.84rem;color:var(--muted)}
+.student-workout-row .install-wrap{margin-top:0;text-align:right}
+.student-workout-row .install-help{position:relative;z-index:5}
