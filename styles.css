@@ -372,3 +372,55 @@ html.student-page .workout-guide .guide-line{margin:2px 0;text-align:left}
 .install-help p{margin:6px 0;font-size:.84rem;color:var(--muted)}
 .student-workout-row .install-wrap{margin-top:0;text-align:right}
 .student-workout-row .install-help{position:relative;z-index:5}
+
+/* Aba Avaliações do aluno (Treino | Avaliações): mesmo visual do portal
+   — cinza escuro, vermelho neon suave, texto normal justificado. */
+.student-main-row{margin-top:10px;align-items:flex-start}
+.student-main-tabs{gap:6px;padding:2px 0 6px}
+.student-main-tabs .tab{padding:6px 14px;min-height:36px;font-size:.88rem}
+.student-main-row .install-wrap{margin-top:0;text-align:right}
+.assess-card>h2{text-align:left}
+.assess-evolution{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:10px 0}
+@media(max-width:640px){.assess-evolution{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.assess-evolution-card{background:var(--surface-2);border:1px solid var(--line-soft);border-radius:14px;padding:10px;text-align:center;min-width:0}
+.assess-evolution-label{display:block;color:var(--muted);font-size:.78rem;font-weight:800}
+.assess-evolution-card strong{display:block;font-size:1.18rem;margin:3px 0 2px;white-space:nowrap}
+.assess-evolution-delta{display:block;color:var(--red-text);font-size:.78rem;font-weight:800;line-height:1.3}
+.assess-evolution-date{display:block;color:var(--faint);font-size:.72rem;font-weight:700;margin-top:2px}
+.assess-metric-tabs{gap:6px;padding:4px 0 8px}
+.assess-metric-tabs .tab{padding:5px 10px;min-height:32px;font-size:.8rem}
+.assess-chart{width:100%;height:auto;display:block;background:#2b2b2b;border:1px solid var(--line-soft);border-radius:14px}
+.assess-chart-line{fill:none;stroke:var(--red-bright);stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round;filter:drop-shadow(0 0 5px rgba(229,72,77,.35))}
+.assess-chart-dot{fill:var(--red-bright);stroke:#262626;stroke-width:1.5}
+.assess-chart-axis{stroke:var(--line);stroke-width:1}
+.assess-chart-value{fill:var(--ink);font-size:11px;font-weight:800}
+.assess-chart-date{fill:var(--faint);font-size:10px;font-weight:700}
+.assess-history{display:grid;gap:10px;margin-top:10px}
+.assess-item{border:1px solid var(--line-soft);border-radius:16px;background:#2e2e2e;padding:12px 14px}
+.assess-item[open]{border-color:var(--red-bright);box-shadow:var(--neon-glow)}
+.assess-item summary{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;list-style:none}
+.assess-item summary::-webkit-details-marker{display:none}
+.assess-item-main{display:flex;flex-direction:column;line-height:1.3}
+.assess-item-main span{color:var(--muted);font-size:.82rem;font-weight:700}
+.assess-item-chips{display:inline-flex;gap:6px;flex-wrap:wrap}
+.assess-detail{margin-top:10px;border-top:1px solid var(--line-soft);padding-top:6px}
+.assess-detail-section{margin:12px 0}
+.assess-detail-section h4{margin:0 0 8px;font-size:.95rem}
+.assess-kv{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin:0}
+@media(max-width:480px){.assess-kv{grid-template-columns:1fr}}
+.assess-kv>div{display:flex;justify-content:space-between;gap:10px;background:var(--surface-2);border:1px solid var(--line-soft);border-radius:11px;padding:7px 10px}
+.assess-kv dt{color:var(--muted);font-weight:750}
+.assess-kv dd{margin:0;font-weight:900;text-align:right;white-space:nowrap}
+.assess-classifications,.assess-next-steps{margin:6px 0;padding-left:20px;line-height:1.55}
+.assess-reference{color:var(--faint);font-size:.85em}
+.assess-photos{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.assess-photos figure{margin:0;text-align:center}
+.assess-photo{display:block;width:100%;padding:0;border:1px solid var(--line-soft);border-radius:14px;background:#262626;overflow:hidden;cursor:pointer}
+.assess-photo img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block}
+.assess-photos figcaption{color:var(--muted);font-size:.78rem;font-weight:700;margin-top:5px}
+.assess-report{border:1px solid var(--line-soft);border-radius:16px;background:#2e2e2e;padding:14px;margin:12px 0}
+.assess-report h3{margin:0}
+.assess-report h4{margin:14px 0 6px}
+html.student-page .assess-report-period{color:var(--red-text);font-weight:850;text-align:left;margin:4px 0}
+.assess-table{min-width:340px}
+html.student-page .assess-disclaimer{color:var(--faint);font-size:.78rem;text-align:center;margin:14px 8px 4px}

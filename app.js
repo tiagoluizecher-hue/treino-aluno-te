@@ -227,6 +227,11 @@ const state = {
   session: null,
   sessionStarting: false,
   summary: null,
+  /* Aba do aluno (Treino | Avaliações) e avaliações carregadas sob
+     demanda ao abrir a aba; resetados a cada login/logout. */
+  studentTab: "treino",
+  assessments: {status: "idle", data: null, error: ""},
+  assessmentMetric: "weight",
   restEndsAt: null,
   restTotal: 0,
   /* Intervalo dentro de bloco (bi/tri/superset/circuito): contado por
@@ -274,7 +279,8 @@ function render() {
   /* Na visão Cartões, cada exercício vira um bloco que encaixa na tela ao
      rolar. A classe fica no <html> porque quem rola é a página; na Lista,
      no painel e no login ela é removida e a rolagem volta a ser normal. */
-  const cardsSnap = state.route === "aluno" && state.studentView === "cards" &&
+  const cardsSnap = state.route === "aluno" && state.studentTab === "treino" &&
+    state.studentView === "cards" &&
     Boolean(state.portal && currentWorkout());
   document.documentElement.classList.toggle("student-cards-snap", cardsSnap);
   /* Parágrafos homogêneos valem só para a página do aluno. */
@@ -640,11 +646,25 @@ function renderStudent() {
   }
 
   const workout = currentWorkout();
+  if (state.studentTab === "avaliacoes") {
+    return `
+    <section class="hero">
+      <h1>Olá, ${esc(state.portal.student.name)}</h1>
+      <p class="hero-subtitle"><span class="microcycle-label">Avaliações</span><span>Tua evolução com o Tiago</span></p>
+    </section>
+    ${renderStudentMainTabs()}
+    ${renderAssessmentsTab()}`;
+  }
   if (!workout) {
-    return `<section class="card"><h2>Olá, ${esc(state.portal.student.name)}</h2>
-      <p>Ainda não há treino ativo para você. Fale com o Tiago.</p>
-      <button class="btn ghost" data-action="student-logout">Sair</button>
-      ${renderInstallButton()}</section>`;
+    return `
+    <section class="hero">
+      <h1>Olá, ${esc(state.portal.student.name)}</h1>
+      <p class="hero-subtitle"><span class="microcycle-label">Treino</span><span>Sem treino ativo no momento</span></p>
+    </section>
+    ${renderStudentMainTabs()}
+    <section class="card"><h2>Ainda não há treino ativo para você</h2>
+      <p>Fale com o Tiago. Tuas avaliações, quando houver, ficam na aba Avaliações.</p>
+    </section>`;
   }
   state.selectedWorkoutId = workout.id;
   const totalSets = workout.exercises.reduce((a,e) => a + Number(e.sets || 0), 0);
@@ -659,13 +679,10 @@ function renderStudent() {
     <p class="hero-subtitle"><span class="microcycle-label">${esc(microcycleLabel(workout))}</span><span>${esc(workout.name)}${workout.title ? ` — ${esc(workout.title)}` : ""}</span></p>
   </section>
 
+  ${renderStudentMainTabs()}
   <div class="row spread student-workout-row">
     <div class="tabs student-workout-tabs" role="tablist" aria-label="Treinos do microciclo">
       ${state.portal.workouts.map(w => `<button class="tab ${w.id === workout.id ? "active" : ""}" data-action="select-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}
-    </div>
-    <div class="row" style="gap:8px;align-items:flex-start">
-      ${renderInstallButton()}
-      <button class="btn ghost small" data-action="student-logout">Sair</button>
     </div>
   </div>
 
@@ -840,6 +857,849 @@ function renderSummary(summary) {
     <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead>
     <tbody>${summary.rows.map(r=>`<tr><td>${esc(r.exercise)}</td><td>${r.set}</td><td>${r.load ?? "—"} kg</td><td>${fmtTime(r.duration)}</td><td>${r.rpe ?? "—"}</td></tr>`).join("")}</tbody></table></div>
   </section>`;
+}
+
+/* ASSESSMENTS-START — funções puras (sem DOM) da aba Avaliações,
+   testadas em tests/assessments.test.mjs. O portal lê a RPC
+   student_get_assessments(p_access_code) de forma defensiva: aceita
+   snake_case e variações razoáveis de nomes (pt/en), data/detalhes em
+   jsonb (objeto ou texto JSON), perímetros/dobras como mapa ou lista,
+   classificações com referência, testes de força/1RM, RML,
+   flexibilidade, postural e fotos compartilhadas. O formato esperado
+   está documentado no README ("Avaliações no app do aluno"). */
+const ASSESS_EMPTY_MESSAGE = "Tuas avaliações aparecem aqui depois da primeira avaliação com o Tiago.";
+const ASSESS_DISCLAIMER = "As classificações são um indicativo para o acompanhamento com o Tiago, não um diagnóstico.";
+
+function aEsc(v) {
+  return String(v ?? "").replace(/[&<>"]/g, (c) => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"
+  }[c]));
+}
+function aNum(v) {
+  if (v === null || v === undefined || v === "") return null;
+  if (typeof v === "number") return Number.isFinite(v) ? v : null;
+  const m = /-?\d+(?:[.,]\d+)?/.exec(String(v).replace(/\s/g, ""));
+  if (!m) return null;
+  const n = Number(m[0].replace(",", "."));
+  return Number.isFinite(n) ? n : null;
+}
+function aPick(obj, keys) {
+  if (!obj || typeof obj !== "object") return undefined;
+  for (const k of keys) {
+    if (obj[k] !== undefined && obj[k] !== null && obj[k] !== "") return obj[k];
+  }
+  return undefined;
+}
+function aParseJson(v) {
+  if (typeof v !== "string") return v;
+  try { return JSON.parse(v); } catch (_) { return null; }
+}
+function aNormKey(k) {
+  return String(k || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_+|_+$/g, "");
+}
+const ASSESS_LABELS = {
+  peso: "Peso", altura: "Altura", imc: "IMC", rcq: "RCQ",
+  percentual_gordura: "% de gordura", gordura: "% de gordura",
+  massa_magra: "Massa magra", massa_gorda: "Massa gorda",
+  cintura: "Cintura", abdomen: "Abdômen", quadril: "Quadril",
+  peito: "Peito", torax: "Tórax", pescoco: "Pescoço",
+  braco: "Braço", braco_direito: "Braço direito", braco_esquerdo: "Braço esquerdo",
+  antebraco: "Antebraço", coxa: "Coxa", coxa_direita: "Coxa direita",
+  coxa_esquerda: "Coxa esquerda", panturrilha: "Panturrilha",
+  panturrilha_direita: "Panturrilha direita", panturrilha_esquerda: "Panturrilha esquerda",
+  ombros: "Ombros", gluteos: "Glúteos",
+  triceps: "Tríceps", biceps: "Bíceps", subescapular: "Subescapular",
+  suprailiaca: "Suprailíaca", supra_iliaca: "Suprailíaca",
+  abdominal: "Abdominal", axilar_media: "Axilar média",
+  peitoral: "Peitoral", coxa_media: "Coxa média",
+  sentar_e_alcancar: "Sentar e alcançar", flexoes: "Flexões de braço",
+  abdominal_1_min: "Abdominal em 1 min", um_rm: "1RM", rm: "1RM"
+};
+function aLabel(key) {
+  const k = aNormKey(key);
+  if (ASSESS_LABELS[k]) return ASSESS_LABELS[k];
+  const text = String(key || "").replace(/_/g, " ").trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : "Registro";
+}
+function aFmtDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  if (m) return `${m[3]}/${m[2]}/${m[1]}`;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? "" : d.toLocaleDateString("pt-BR");
+}
+function aDateValue(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(iso || ""));
+  if (m) return Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const t = Date.parse(iso || "");
+  return Number.isNaN(t) ? 0 : t;
+}
+function aFmt(value, decimals = 1) {
+  const n = aNum(value);
+  if (n === null) return "—";
+  return n.toFixed(decimals).replace(".", ",");
+}
+function aFmtUnit(value, unit, decimals = 1) {
+  const n = aNum(value);
+  return n === null ? "—" : `${aFmt(n, decimals)}${unit ? ` ${unit}` : ""}`;
+}
+function aFmtDelta(delta, unit, decimals = 1) {
+  const n = aNum(delta);
+  if (n === null) return "—";
+  const sign = n > 0 ? "+" : n < 0 ? "-" : "";
+  return `${sign}${aFmt(Math.abs(n), decimals)}${unit ? ` ${unit}` : ""}`;
+}
+
+/* Mapa nome->número a partir de objeto {cintura: 85} ou lista
+   [{name/label/metric, value/cm/valor}]. Chaves viram canônicas pt. */
+const ASSESS_KEY_ALIASES = {
+  waist: "cintura", waist_cm: "cintura", cintura_cm: "cintura",
+  abdomen_cm: "abdomen", abdominal_cm: "abdomen",
+  hip: "quadril", hips: "quadril", quadril_cm: "quadril",
+  chest: "peito", neck: "pescoco", arm: "braco", thigh: "coxa", calf: "panturrilha"
+};
+function aNumericMap(raw) {
+  const out = {};
+  const put = (key, value) => {
+    const n = aNum(value);
+    if (n === null || !key) return;
+    const canonical = ASSESS_KEY_ALIASES[aNormKey(key)] || aNormKey(key);
+    if (canonical && out[canonical] === undefined) {
+      out[canonical] = { label: aLabel(canonical), value: n };
+    }
+  };
+  const data = aParseJson(raw);
+  if (Array.isArray(data)) {
+    data.forEach((item) => {
+      if (item && typeof item === "object") {
+        put(aPick(item, ["name", "label", "metric", "nome", "medida", "key"]),
+          aPick(item, ["value", "valor", "cm", "mm", "medida_cm", "result", "resultado"]));
+      }
+    });
+  } else if (data && typeof data === "object") {
+    Object.entries(data).forEach(([k, v]) => {
+      put(k, v && typeof v === "object"
+        ? aPick(v, ["value", "valor", "cm", "mm", "result", "resultado"]) : v);
+    });
+  }
+  return out;
+}
+
+/* Entradas genéricas {label, value} para grupos de testes/registros:
+   aceita mapa, lista de objetos (nome + campos) e escalares. */
+function aEntries(raw) {
+  const data = aParseJson(raw);
+  const out = [];
+  const scalarText = (key, v) => {
+    const n = aNum(v);
+    if (n !== null && (typeof v === "number" || /^-?\d+(?:[.,]\d+)?\s*(kg|cm|mm|%|reps?|s|min)?$/i.test(String(v).trim()))) {
+      const k = aNormKey(key);
+      if (/(^|_)(kg|carga|load|rm|um_rm)$/.test(k) || k.includes("carga")) return aFmtUnit(n, "kg");
+      if (k.endsWith("_cm")) return aFmtUnit(n, "cm");
+      if (k.endsWith("_mm")) return aFmtUnit(n, "mm");
+      if (k.includes("pct") || k.includes("percentual")) return aFmtUnit(n, "%");
+      const unit = /(kg|cm|mm|%|reps?|s|min)\s*$/i.exec(String(v).trim());
+      if (unit) return aFmtUnit(n, unit[1].toLowerCase(), Number.isInteger(n) ? 0 : 1);
+      return aFmt(n, Number.isInteger(n) ? 0 : 1);
+    }
+    return String(v);
+  };
+  const pushObject = (label, obj) => {
+    const parts = Object.entries(obj)
+      .filter(([k, v]) => v !== null && v !== undefined && v !== "" &&
+        !["name", "label", "nome", "exercise", "exercicio", "test", "teste", "id"].includes(aNormKey(k)))
+      .map(([k, v]) => {
+        if (v && typeof v === "object") return null;
+        const kNorm = aNormKey(k);
+        return ["value", "valor", "result", "resultado"].includes(kNorm)
+          ? scalarText(label, v) : `${aLabel(k)}: ${scalarText(k, v)}`;
+      })
+      .filter(Boolean);
+    if (parts.length) out.push({ label: aLabel(label), value: parts.join(" · ") });
+  };
+  if (Array.isArray(data)) {
+    data.forEach((item) => {
+      if (item && typeof item === "object") {
+        pushObject(aPick(item, ["name", "label", "nome", "exercise", "exercicio", "test", "teste", "metric"]) || "Registro", item);
+      } else if (item !== null && item !== undefined && item !== "") {
+        out.push({ label: "Registro", value: String(item) });
+      }
+    });
+  } else if (data && typeof data === "object") {
+    Object.entries(data).forEach(([k, v]) => {
+      if (v === null || v === undefined || v === "") return;
+      if (Array.isArray(v)) {
+        const joined = v.filter((x) => x === null || typeof x !== "object").join(", ");
+        if (joined) out.push({ label: aLabel(k), value: joined });
+        v.filter((x) => x && typeof x === "object").forEach((item) =>
+          pushObject(aPick(item, ["name", "label", "nome", "exercise", "exercicio"]) || k, item));
+      } else if (typeof v === "object") {
+        pushObject(k, v);
+      } else {
+        out.push({ label: aLabel(k), value: scalarText(k, v) });
+      }
+    });
+  } else if (data !== null && data !== undefined && data !== "") {
+    out.push({ label: "Registro", value: String(data) });
+  }
+  return out;
+}
+
+// Textos de referência padrão por key (os mesmos que o GEST_TE grava
+// em cada classificação). O sync compacto omite o reference repetido
+// e guarda só key/label/value; aqui a referência é completada pelo
+// key. Se o dado trouxer reference próprio, ele prevalece.
+const ASSESS_REFERENCE_BY_KEY = {
+  imc: "OMS/WHO (1995/2000), classificação do IMC em adultos. Indicativo, não diagnóstico",
+  bodyFat: "Classificação Pollock & Wilmore (1993) por sexo/idade; estimativa das 7 dobras por Jackson & Pollock (1978, homens) / Jackson, Pollock & Ward (1980, mulheres) + Siri (1961). Indicativo, não diagnóstico",
+  rcq: "Bray & Gray (1988), risco por sexo e faixa etária. Indicativo, não diagnóstico",
+  "rml-situps": "Pollock & Wilmore (1993), tabela por sexo e faixa etária (a mesma da FICHA ALUNO); flexão de braço das mulheres no protocolo modificado (joelhos apoiados)",
+  "rml-pushups": "Pollock & Wilmore (1993), tabela por sexo e faixa etária (a mesma da FICHA ALUNO); flexão de braço das mulheres no protocolo modificado (joelhos apoiados)"
+};
+const ASSESS_REFERENCE_BY_PREFIX = [
+  ["forca-", "1RM pela fórmula de Epley (1985); força relativa = 1RM ÷ peso corporal, sem tabela normativa única para aparelhos — comparar com o histórico do aluno"],
+  ["rml-", "Pollock & Wilmore (1993), tabela por sexo e faixa etária (a mesma da FICHA ALUNO); flexão de braço das mulheres no protocolo modificado (joelhos apoiados)"]
+];
+function aReferenceFor(key, reference) {
+  if (reference) return String(reference);
+  const k = String(key || "");
+  if (ASSESS_REFERENCE_BY_KEY[k]) return ASSESS_REFERENCE_BY_KEY[k];
+  const byPrefix = ASSESS_REFERENCE_BY_PREFIX.find(([prefix]) => k.startsWith(prefix));
+  return byPrefix ? byPrefix[1] : "";
+}
+
+function aClassifications(raw) {
+  const data = aParseJson(raw);
+  const out = [];
+  const push = (label, value, reference, key) => {
+    if (value === undefined || value === null || value === "") return;
+    out.push({
+      label: aLabel(label),
+      value: typeof value === "object" ? aEntries(value).map((e) => e.value).join(" · ") : String(value),
+      reference: aReferenceFor(key, reference)
+    });
+  };
+  if (Array.isArray(data)) {
+    data.forEach((item) => {
+      if (item && typeof item === "object") {
+        push(aPick(item, ["label", "name", "metric", "nome", "indicador"]) || "Classificação",
+          aPick(item, ["classification", "classificacao", "value", "valor", "result", "resultado", "label_text"]),
+          aPick(item, ["reference", "referencia", "faixa", "range", "ref", "fonte"]),
+          aPick(item, ["key", "chave", "id"]));
+      }
+    });
+  } else if (data && typeof data === "object") {
+    Object.entries(data).forEach(([k, v]) => {
+      if (v && typeof v === "object" && !Array.isArray(v)) {
+        push(k,
+          aPick(v, ["classification", "classificacao", "value", "valor", "result", "resultado", "label"]),
+          aPick(v, ["reference", "referencia", "faixa", "range", "ref", "fonte"]),
+          aPick(v, ["key", "chave", "id"]) || k);
+      } else {
+        push(k, v, "", k);
+      }
+    });
+  }
+  return out;
+}
+
+function aPhotos(raw) {
+  const data = aParseJson(raw);
+  const list = Array.isArray(data) ? data : data ? [data] : [];
+  return list.map((item) => {
+    if (typeof item === "string") return { url: item, label: "Foto compartilhada" };
+    if (!item || typeof item !== "object") return null;
+    const shared = aPick(item, ["shared", "compartilhada", "shared_with_student", "visible_to_student"]);
+    if (shared === false || shared === "false" || shared === 0) return null;
+    const url = aPick(item, ["url", "src", "signed_url", "public_url", "path", "arquivo"]);
+    if (!url) return null;
+    return {
+      url: String(url),
+      label: String(aPick(item, ["label", "view", "posicao", "position", "nome", "caption"]) || "Foto compartilhada")
+    };
+  }).filter((p) => p && /^(https?:\/\/|data:image\/|assets\/|\/|\.\/)/i.test(p.url));
+}
+
+const ASSESS_TYPE_LABELS = {
+  corporal: "Avaliação corporal", composicao_corporal: "Avaliação corporal",
+  antropometrica: "Avaliação corporal", antropometria: "Avaliação corporal",
+  body: "Avaliação corporal", body_composition: "Avaliação corporal",
+  forca: "Avaliação de força", strength: "Avaliação de força",
+  um_rm: "Avaliação de força (1RM)", rm: "Avaliação de força (1RM)",
+  rml: "Resistência muscular localizada",
+  resistencia: "Resistência muscular localizada",
+  flexibilidade: "Avaliação de flexibilidade", flexibility: "Avaliação de flexibilidade",
+  postural: "Avaliação postural", postura: "Avaliação postural",
+  nutricional: "Avaliação nutricional", nutrition: "Avaliação nutricional"
+};
+const ASSESS_GROUP_DEFS = [
+  { key: "strength", title: "Força / 1RM",
+    aliases: ["strength", "forca", "one_rm", "um_rm", "rm", "testes_forca", "cargas"] },
+  { key: "rml", title: "Resistência muscular localizada (RML)",
+    aliases: ["rml", "resistencia_muscular", "resistencia", "endurance"] },
+  { key: "flexibility", title: "Flexibilidade",
+    aliases: ["flexibility", "flexibilidade", "mobilidade"] },
+  { key: "postural", title: "Postural",
+    aliases: ["postural", "postura", "desvios", "postural_findings", "achados_posturais"] }
+];
+const ASSESS_CONSUMED_KEYS = new Set([
+  "id", "student_id", "aluno_id", "type", "tipo", "kind", "category", "categoria",
+  "assessed_on", "assessed_at", "date", "data", "data_avaliacao", "created_at",
+  "weight_kg", "peso_kg", "peso", "weight", "height_m", "height_cm", "altura_m",
+  "altura_cm", "altura", "height", "body_fat_pct", "percentual_gordura",
+  "gordura_pct", "fat_pct", "bf_pct", "lean_mass_kg", "massa_magra_kg",
+  "massa_magra", "lean_mass", "fat_mass_kg", "massa_gorda_kg", "massa_gorda",
+  "fat_mass", "bmi", "imc", "waist_hip_ratio", "rcq", "waist_hip",
+  "conclusion", "conclusao", "notes", "observacoes", "obs", "comentarios",
+  "perimeters", "perimetros", "circunferencias", "circumferences",
+  "skinfolds", "dobras", "dobras_cutaneas", "classifications", "classificacoes",
+  "photos", "fotos", "postural_photos", "shared_photos", "fotos_compartilhadas",
+  "tests", "testes", "status", "approved", "aprovado"
+]);
+
+function normalizeAssessment(raw, index = 0) {
+  const src = (raw && typeof raw === "object") ? raw : {};
+  const detail = aParseJson(aPick(src, ["data", "detalhes", "details", "payload", "dados"])) || {};
+  const detailObj = (detail && typeof detail === "object" && !Array.isArray(detail)) ? detail : {};
+  const from = (keys) => {
+    const v = aPick(src, keys);
+    return v !== undefined ? v : aPick(detailObj, keys);
+  };
+  const typeRaw = String(from(["type", "tipo", "kind", "category", "categoria"]) || "");
+  const typeKey = aNormKey(typeRaw);
+  const date = String(from(["assessed_on", "assessed_at", "date", "data_avaliacao", "created_at"]) || "");
+  let heightM = aNum(from(["height_m", "altura_m"]));
+  const heightRaw = aNum(from(["height_cm", "altura_cm", "altura", "height"]));
+  if (heightM === null && heightRaw !== null) heightM = heightRaw > 3 ? heightRaw / 100 : heightRaw;
+  let bodyFatPct = aNum(from(["body_fat_pct", "percentual_gordura", "gordura_pct", "fat_pct", "bf_pct", "percentual_de_gordura"]));
+  if (bodyFatPct !== null && bodyFatPct > 0 && bodyFatPct <= 1) bodyFatPct *= 100;
+  const tests = aParseJson(from(["tests", "testes"])) || {};
+  const testsObj = (tests && typeof tests === "object" && !Array.isArray(tests)) ? tests : {};
+  const groups = ASSESS_GROUP_DEFS.map((def) => {
+    let entries = [];
+    for (const alias of def.aliases) {
+      const value = from([alias]) ?? aPick(testsObj, [alias]);
+      if (value !== undefined) entries = entries.concat(aEntries(value));
+    }
+    return { key: def.key, title: def.title, entries };
+  }).filter((g) => g.entries.length);
+  const consumed = new Set(ASSESS_CONSUMED_KEYS);
+  ASSESS_GROUP_DEFS.forEach((def) => def.aliases.forEach((a) => consumed.add(a)));
+  const extra = [];
+  Object.entries(detailObj).forEach(([k, v]) => {
+    if (consumed.has(aNormKey(k)) || v === null || v === undefined || v === "") return;
+    const entries = aEntries(v);
+    if (entries.length) extra.push({ title: aLabel(k), entries });
+  });
+  const assessment = {
+    id: String(aPick(src, ["id", "assessment_id", "avaliacao_id"]) ?? `avaliacao-${index + 1}`),
+    type: typeRaw,
+    typeKey,
+    label: ASSESS_TYPE_LABELS[typeKey] || (typeRaw ? aLabel(typeRaw) : "Avaliação"),
+    date,
+    dateLabel: aFmtDate(date),
+    dateValue: aDateValue(date),
+    weightKg: aNum(from(["weight_kg", "peso_kg", "peso", "weight"])),
+    heightM,
+    bodyFatPct,
+    leanMassKg: aNum(from(["lean_mass_kg", "massa_magra_kg", "massa_magra", "lean_mass"])),
+    fatMassKg: aNum(from(["fat_mass_kg", "massa_gorda_kg", "massa_gorda", "fat_mass"])),
+    bmi: aNum(from(["bmi", "imc"])),
+    waistHipRatio: aNum(from(["waist_hip_ratio", "rcq", "waist_hip", "relacao_cintura_quadril"])),
+    perimeters: aNumericMap(from(["perimeters", "perimetros", "circunferencias", "circumferences"])),
+    skinfolds: aNumericMap(from(["skinfolds", "dobras", "dobras_cutaneas"])),
+    classifications: aClassifications(from(["classifications", "classificacoes"])),
+    groups,
+    extra,
+    conclusion: String(from(["conclusion", "conclusao"]) || ""),
+    notes: String(from(["notes", "observacoes", "obs", "comentarios"]) || ""),
+    photos: [
+      ...aPhotos(from(["photos", "fotos", "shared_photos", "fotos_compartilhadas"])),
+      ...aPhotos(from(["postural_photos"]))
+    ]
+  };
+  assessment.isBody = ["corporal", "composicao_corporal", "antropometrica",
+    "antropometria", "body", "body_composition"].includes(typeKey) ||
+    assessment.weightKg !== null || assessment.bodyFatPct !== null;
+  return assessment;
+}
+
+function aReportApproved(raw) {
+  if (!raw || typeof raw !== "object") return false;
+  const approved = aPick(raw, ["approved", "aprovado", "published", "publicado", "released", "liberado"]);
+  if (approved === false || approved === "false" || approved === 0) return false;
+  const status = aNormKey(aPick(raw, ["status", "situacao", "state"]) || "");
+  if (status) {
+    return ["approved", "aprovado", "published", "publicado", "released",
+      "liberado", "sent", "enviado", "final", "finalizado"].includes(status);
+  }
+  return true;
+}
+
+function normalizeAssessmentsPayload(payload) {
+  const root = aParseJson(payload);
+  let rawAssessments = [];
+  let rawReports = [];
+  if (Array.isArray(root)) {
+    rawAssessments = root;
+  } else if (root && typeof root === "object") {
+    rawAssessments = aPick(root, ["assessments", "avaliacoes", "student_assessments"]) || [];
+    rawReports = aPick(root, ["reports", "relatorios", "assessment_reports",
+      "student_reports", "relatorios_aprovados"]) || [];
+    if (!Array.isArray(rawAssessments)) rawAssessments = [];
+    if (!Array.isArray(rawReports)) rawReports = [];
+  }
+  const assessments = rawAssessments
+    .map((raw, i) => normalizeAssessment(raw, i))
+    .sort((a, b) => b.dateValue - a.dateValue);
+  const byId = new Map(assessments.map((a) => [String(a.id), a]));
+  const reports = rawReports.filter(aReportApproved).map((raw, i) => {
+    const embedded = aPick(raw, ["assessments", "avaliacoes", "selected_assessments",
+      "avaliacoes_selecionadas", "comparison", "comparacao"]);
+    let selected = [];
+    if (Array.isArray(embedded) && embedded.length && typeof embedded[0] === "object") {
+      selected = embedded.map((item, j) => {
+        const ref = byId.get(String(aPick(item, ["id", "assessment_id", "avaliacao_id"]) ?? ""));
+        return ref || normalizeAssessment(item, j);
+      });
+    } else {
+      const ids = aPick(raw, ["assessment_ids", "selected_assessment_ids",
+        "avaliacao_ids", "ids_avaliacoes"]) ||
+        (Array.isArray(embedded) ? embedded : []);
+      selected = (Array.isArray(ids) ? ids : [])
+        .map((id) => byId.get(String(id && typeof id === "object"
+          ? aPick(id, ["id", "assessment_id", "avaliacao_id"]) : id)))
+        .filter(Boolean);
+    }
+    selected = [...selected].sort((a, b) => a.dateValue - b.dateValue);
+    const starts = aPick(raw, ["starts_on", "period_start", "inicio", "data_inicio"]);
+    const ends = aPick(raw, ["ends_on", "period_end", "fim", "data_fim"]);
+    const period = String(aPick(raw, ["period_label", "periodo", "period"]) ||
+      (starts && ends ? `${aFmtDate(starts)} a ${aFmtDate(ends)}` : ""));
+    const rawSteps = aPick(raw, ["next_steps", "proximos_passos", "nextSteps", "recomendacoes"]);
+    const nextSteps = (Array.isArray(rawSteps) ? rawSteps : String(rawSteps || "").split(/\n+/))
+      .map((s) => String(s && typeof s === "object"
+        ? aPick(s, ["text", "texto", "title", "titulo"]) || "" : s).trim())
+      .filter(Boolean);
+    return {
+      id: String(aPick(raw, ["id", "report_id", "relatorio_id"]) ?? `relatorio-${i + 1}`),
+      title: String(aPick(raw, ["title", "titulo", "name", "nome"]) || "Relatório do Tiago"),
+      period,
+      summary: String(aPick(raw, ["summary", "resumo", "intro", "introducao", "conclusion", "conclusao"]) || ""),
+      nextSteps,
+      assessments: selected
+    };
+  });
+  return { assessments, reports };
+}
+
+const ASSESS_METRICS = [
+  { key: "weight", label: "Peso", unit: "kg", decimals: 1, get: (a) => a.weightKg },
+  { key: "body_fat", label: "% de gordura", unit: "%", decimals: 1, get: (a) => a.bodyFatPct },
+  { key: "lean_mass", label: "Massa magra", unit: "kg", decimals: 1, get: (a) => a.leanMassKg },
+  { key: "fat_mass", label: "Massa gorda", unit: "kg", decimals: 1, get: (a) => a.fatMassKg },
+  { key: "waist", label: "Cintura", unit: "cm", decimals: 1, get: (a) => a.perimeters.cintura?.value ?? null },
+  { key: "abdomen", label: "Abdômen", unit: "cm", decimals: 1, get: (a) => a.perimeters.abdomen?.value ?? null },
+  { key: "hip", label: "Quadril", unit: "cm", decimals: 1, get: (a) => a.perimeters.quadril?.value ?? null }
+];
+function assessMetric(key) {
+  return ASSESS_METRICS.find((m) => m.key === key) || ASSESS_METRICS[0];
+}
+function assessmentMetricSeries(assessments, metricKey) {
+  const metric = assessMetric(metricKey);
+  return (Array.isArray(assessments) ? assessments : [])
+    .map((a) => ({ date: a.date, dateLabel: a.dateLabel, dateValue: a.dateValue, value: metric.get(a) }))
+    .filter((p) => p.value !== null && p.value !== undefined && Number.isFinite(p.value))
+    .sort((a, b) => a.dateValue - b.dateValue);
+}
+/* Cartões de evolução: último valor + variação desde a primeira
+   avaliação corporal que tem aquela métrica. */
+function assessmentEvolution(assessments) {
+  return ASSESS_METRICS.slice(0, 4).map((metric) => {
+    const series = assessmentMetricSeries(
+      (assessments || []).filter((a) => a.isBody), metric.key);
+    if (!series.length) return null;
+    const first = series[0];
+    const latest = series[series.length - 1];
+    return {
+      key: metric.key, label: metric.label, unit: metric.unit,
+      decimals: metric.decimals, count: series.length,
+      first: first.value, firstDateLabel: first.dateLabel,
+      latest: latest.value, latestDateLabel: latest.dateLabel,
+      delta: series.length > 1 ? latest.value - first.value : null
+    };
+  }).filter(Boolean);
+}
+
+function renderAssessChart(assessments, metricKey) {
+  const metric = assessMetric(metricKey);
+  const series = assessmentMetricSeries(assessments, metric.key);
+  if (!series.length) {
+    return `<p class="assess-chart-empty">Ainda não há registro de ${aEsc(metric.label.toLowerCase())} nas tuas avaliações.</p>`;
+  }
+  const W = 340, H = 172, padL = 10, padR = 10, padT = 24, padB = 26;
+  const values = series.map((p) => p.value);
+  let min = Math.min(...values), max = Math.max(...values);
+  if (min === max) { min -= 1; max += 1; }
+  const span = max - min;
+  min -= span * 0.12; max += span * 0.12;
+  const x = (i) => series.length === 1 ? W / 2
+    : padL + (W - padL - padR) * (i / (series.length - 1));
+  const y = (v) => padT + (H - padT - padB) * (1 - (v - min) / (max - min));
+  const points = series.map((p, i) => `${x(i).toFixed(1)},${y(p.value).toFixed(1)}`).join(" ");
+  const first = series[0], latest = series[series.length - 1];
+  const labelFor = (p, i, anchor) =>
+    `<text class="assess-chart-value" x="${x(i).toFixed(1)}" y="${(y(p.value) - 9).toFixed(1)}" text-anchor="${anchor}">${aEsc(aFmtUnit(p.value, metric.unit, metric.decimals))}</text>`;
+  return `<svg class="assess-chart" viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Gráfico de ${aEsc(metric.label)}: de ${aEsc(aFmtUnit(first.value, metric.unit, metric.decimals))} em ${aEsc(first.dateLabel)} para ${aEsc(aFmtUnit(latest.value, metric.unit, metric.decimals))} em ${aEsc(latest.dateLabel)}">
+    <desc>Evolução de ${aEsc(metric.label)} em ${series.length} avaliações.</desc>
+    <line class="assess-chart-axis" x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}"></line>
+    ${series.length > 1 ? `<polyline class="assess-chart-line" points="${points}"></polyline>` : ""}
+    ${series.map((p, i) => `<circle class="assess-chart-dot" cx="${x(i).toFixed(1)}" cy="${y(p.value).toFixed(1)}" r="4"><title>${aEsc(p.dateLabel)}: ${aEsc(aFmtUnit(p.value, metric.unit, metric.decimals))}</title></circle>`).join("")}
+    ${labelFor(first, 0, series.length === 1 ? "middle" : "start")}
+    ${series.length > 1 ? labelFor(latest, series.length - 1, "end") : ""}
+    <text class="assess-chart-date" x="${padL}" y="${H - 8}" text-anchor="start">${aEsc(first.dateLabel)}</text>
+    ${series.length > 1 ? `<text class="assess-chart-date" x="${W - padR}" y="${H - 8}" text-anchor="end">${aEsc(latest.dateLabel)}</text>` : ""}
+  </svg>`;
+}
+
+function aKvList(entries) {
+  return `<dl class="assess-kv">${entries.map((e) =>
+    `<div><dt>${aEsc(e.label)}</dt><dd>${aEsc(e.value)}</dd></div>`).join("")}</dl>`;
+}
+function aNumericEntries(map, unit) {
+  const order = ["cintura", "abdomen", "quadril"];
+  return Object.entries(map)
+    .sort(([a], [b]) => {
+      const ia = order.indexOf(a), ib = order.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b);
+    })
+    .map(([, item]) => ({ label: item.label, value: aFmtUnit(item.value, unit) }));
+}
+
+function renderAssessmentDetail(a) {
+  const numbers = [
+    ["Peso", aFmtUnit(a.weightKg, "kg")],
+    ["Altura", a.heightM === null ? "—" : `${aFmt(a.heightM, 2)} m`],
+    ["% de gordura", aFmtUnit(a.bodyFatPct, "%")],
+    ["Massa magra", aFmtUnit(a.leanMassKg, "kg")],
+    ["Massa gorda", aFmtUnit(a.fatMassKg, "kg")],
+    ["IMC", aFmt(a.bmi, 1)],
+    ["RCQ", aFmt(a.waistHipRatio, 2)]
+  ].filter(([, v]) => v !== "—");
+  const sections = [];
+  if (numbers.length) {
+    sections.push(`<div class="assess-detail-section"><h4>Números da avaliação</h4>
+      ${aKvList(numbers.map(([label, value]) => ({ label, value })))}</div>`);
+  }
+  const perimeters = aNumericEntries(a.perimeters, "cm");
+  if (perimeters.length) {
+    sections.push(`<div class="assess-detail-section"><h4>Perímetros</h4>${aKvList(perimeters)}</div>`);
+  }
+  const skinfolds = aNumericEntries(a.skinfolds, "mm");
+  if (skinfolds.length) {
+    sections.push(`<div class="assess-detail-section"><h4>Dobras cutâneas</h4>${aKvList(skinfolds)}</div>`);
+  }
+  if (a.classifications.length) {
+    sections.push(`<div class="assess-detail-section"><h4>Classificações</h4>
+      <ul class="assess-classifications">${a.classifications.map((c) =>
+        `<li><strong>${aEsc(c.label)}:</strong> ${aEsc(c.value)}${c.reference ? ` <span class="assess-reference">(referência: ${aEsc(c.reference)})</span>` : ""}</li>`).join("")}</ul></div>`);
+  }
+  a.groups.forEach((g) => {
+    sections.push(`<div class="assess-detail-section"><h4>${aEsc(g.title)}</h4>${aKvList(g.entries)}</div>`);
+  });
+  a.extra.forEach((g) => {
+    sections.push(`<div class="assess-detail-section"><h4>${aEsc(g.title)}</h4>${aKvList(g.entries)}</div>`);
+  });
+  if (a.photos.length) {
+    sections.push(`<div class="assess-detail-section"><h4>Fotos compartilhadas</h4>
+      <div class="assess-photos">${a.photos.map((p) =>
+        `<figure><button type="button" class="assess-photo" data-action="zoom-gif" data-src="${aEsc(p.url)}" data-name="${aEsc(p.label)}" aria-label="Ampliar: ${aEsc(p.label)}"><img src="${aEsc(p.url)}" alt="${aEsc(p.label)}" loading="lazy"></button><figcaption>${aEsc(p.label)}</figcaption></figure>`).join("")}</div></div>`);
+  }
+  if (a.conclusion) {
+    sections.push(`<div class="assess-detail-section"><h4>Conclusão</h4><p>${aEsc(a.conclusion)}</p></div>`);
+  }
+  if (a.notes) {
+    sections.push(`<div class="assess-detail-section"><h4>Observações</h4><p>${aEsc(a.notes)}</p></div>`);
+  }
+  if (!sections.length) {
+    sections.push(`<p>Os detalhes desta avaliação ainda não foram registrados aqui. Fala com o Tiago.</p>`);
+  }
+  return sections.join("");
+}
+
+function renderAssessmentHistory(assessments) {
+  return `<section class="card assess-card" aria-label="Histórico de avaliações">
+    <h2>Histórico de avaliações</h2>
+    <p>Todas as tuas avaliações, da mais recente para a mais antiga. Toca numa avaliação para ver os detalhes dela.</p>
+    <div class="assess-history">
+    ${assessments.map((a, i) => {
+      const chips = [
+        a.weightKg !== null ? aFmtUnit(a.weightKg, "kg") : "",
+        a.bodyFatPct !== null ? `${aFmt(a.bodyFatPct, 1)}% de gordura` : ""
+      ].filter(Boolean);
+      return `<details class="assess-item" ${i === 0 ? "open" : ""}>
+        <summary>
+          <span class="assess-item-main"><strong>${aEsc(a.dateLabel || "Sem data")}</strong><span>${aEsc(a.label)}</span></span>
+          ${chips.length ? `<span class="assess-item-chips">${chips.map((c) => `<span class="badge">${aEsc(c)}</span>`).join("")}</span>` : ""}
+        </summary>
+        <div class="assess-detail">${renderAssessmentDetail(a)}</div>
+      </details>`;
+    }).join("")}
+    </div>
+  </section>`;
+}
+
+function renderAssessmentReports(reports) {
+  if (!reports.length) return "";
+  const rowsFor = (selected) => {
+    const rows = [
+      { label: "Peso", unit: "kg", decimals: 1, get: (a) => a.weightKg },
+      { label: "% de gordura", unit: "%", decimals: 1, get: (a) => a.bodyFatPct },
+      { label: "Massa magra", unit: "kg", decimals: 1, get: (a) => a.leanMassKg },
+      { label: "Massa gorda", unit: "kg", decimals: 1, get: (a) => a.fatMassKg },
+      { label: "IMC", unit: "", decimals: 1, get: (a) => a.bmi },
+      { label: "RCQ", unit: "", decimals: 2, get: (a) => a.waistHipRatio }
+    ];
+    const perimeterKeys = [];
+    selected.forEach((a) => Object.keys(a.perimeters).forEach((k) => {
+      if (!perimeterKeys.includes(k)) perimeterKeys.push(k);
+    }));
+    const order = ["cintura", "abdomen", "quadril"];
+    perimeterKeys.sort((a, b) =>
+      (order.indexOf(a) < 0 ? 99 : order.indexOf(a)) -
+      (order.indexOf(b) < 0 ? 99 : order.indexOf(b)) || a.localeCompare(b));
+    perimeterKeys.forEach((k) => rows.push({
+      label: aLabel(k), unit: "cm", decimals: 1,
+      get: (a) => a.perimeters[k]?.value ?? null
+    }));
+    return rows
+      .map((row) => ({ ...row, values: selected.map((a) => row.get(a)) }))
+      .filter((row) => row.values.some((v) => v !== null && v !== undefined));
+  };
+  return `<section class="card assess-card" aria-label="Relatórios do Tiago">
+    <h2>Relatórios do Tiago</h2>
+    <p>Relatórios montados e aprovados pelo Tiago, comparando as avaliações que ele escolheu.</p>
+    ${reports.map((report) => {
+      const selected = report.assessments;
+      const rows = rowsFor(selected);
+      const table = selected.length && rows.length ? `
+        <div class="table-wrap assess-table-wrap"><table class="assess-table">
+          <thead><tr><th>Medida</th>${selected.map((a) =>
+            `<th>${aEsc(a.dateLabel || a.label)}</th>`).join("")}${selected.length > 1 ? "<th>Variação</th>" : ""}</tr></thead>
+          <tbody>${rows.map((row) => {
+            const first = row.values[0], last = row.values[row.values.length - 1];
+            const delta = selected.length > 1 && first !== null && first !== undefined &&
+              last !== null && last !== undefined ? last - first : null;
+            return `<tr><td>${aEsc(row.label)}</td>${row.values.map((v) =>
+              `<td>${aEsc(aFmtUnit(v, row.unit, row.decimals))}</td>`).join("")}${selected.length > 1 ? `<td><strong>${aEsc(aFmtDelta(delta, row.unit, row.decimals))}</strong></td>` : ""}</tr>`;
+          }).join("")}</tbody>
+        </table></div>` : "";
+      return `<article class="assess-report">
+        <h3>${aEsc(report.title)}</h3>
+        ${report.period ? `<p class="assess-report-period">${aEsc(report.period)}</p>` : ""}
+        ${report.summary ? `<p>${aEsc(report.summary)}</p>` : ""}
+        ${table}
+        ${report.nextSteps.length ? `<h4>Próximos passos</h4>
+          <ul class="assess-next-steps">${report.nextSteps.map((s) => `<li>${aEsc(s)}</li>`).join("")}</ul>` : ""}
+      </article>`;
+    }).join("")}
+  </section>`;
+}
+
+function renderAssessmentsHtml(data, metricKey = "weight") {
+  const assessments = data?.assessments || [];
+  const reports = data?.reports || [];
+  const disclaimer = `<p class="assess-disclaimer">${aEsc(ASSESS_DISCLAIMER)}</p>`;
+  if (!assessments.length && !reports.length) {
+    return `<section class="card assess-card assess-empty" aria-label="Avaliações">
+      <h2>Avaliações</h2>
+      <p>${aEsc(ASSESS_EMPTY_MESSAGE)}</p>
+    </section>${disclaimer}`;
+  }
+  const evolution = assessmentEvolution(assessments);
+  const availableMetrics = ASSESS_METRICS.filter((m) =>
+    assessmentMetricSeries(assessments, m.key).length);
+  const activeMetric = availableMetrics.some((m) => m.key === metricKey)
+    ? metricKey : availableMetrics[0]?.key;
+  const evolutionHtml = evolution.length ? `<section class="card assess-card" aria-label="Tua evolução">
+      <h2>Tua evolução</h2>
+      <div class="assess-evolution">
+        ${evolution.map((card) => `<article class="assess-evolution-card">
+          <span class="assess-evolution-label">${aEsc(card.label)}</span>
+          <strong>${aEsc(aFmtUnit(card.latest, card.unit, card.decimals))}</strong>
+          <span class="assess-evolution-delta">${card.delta === null
+            ? "primeira avaliação registrada"
+            : `${aEsc(aFmtDelta(card.delta, card.unit, card.decimals))} desde ${aEsc(card.firstDateLabel)}`}</span>
+          <span class="assess-evolution-date">última em ${aEsc(card.latestDateLabel)}</span>
+        </article>`).join("")}
+      </div>
+      ${activeMetric ? `<div class="tabs assess-metric-tabs" role="tablist" aria-label="Métrica do gráfico">
+          ${availableMetrics.map((m) => `<button type="button" class="tab ${m.key === activeMetric ? "active" : ""}"
+            data-action="set-assessment-metric" data-metric="${aEsc(m.key)}"
+            aria-pressed="${m.key === activeMetric}">${aEsc(m.label)}</button>`).join("")}
+        </div>
+        ${renderAssessChart(assessments, activeMetric)}` : ""}
+    </section>` : "";
+  return `${evolutionHtml}
+  ${renderAssessmentReports(reports)}
+  ${assessments.length ? renderAssessmentHistory(assessments) : ""}
+  ${disclaimer}`;
+}
+/* ASSESSMENTS-END */
+
+/* Aba principal do aluno: Treino | Avaliações. Instalar/Sair ficam aqui
+   para valer nas duas abas; o fluxo de treino (bi-set/PSE/vídeo) não muda. */
+function renderStudentMainTabs() {
+  return `<div class="row spread student-main-row">
+    <div class="tabs student-main-tabs" role="tablist" aria-label="Área do aluno">
+      <button type="button" class="tab ${state.studentTab === "treino" ? "active" : ""}"
+              data-action="set-student-tab" data-tab="treino"
+              aria-pressed="${state.studentTab === "treino"}">Treino</button>
+      <button type="button" class="tab ${state.studentTab === "avaliacoes" ? "active" : ""}"
+              data-action="set-student-tab" data-tab="avaliacoes"
+              aria-pressed="${state.studentTab === "avaliacoes"}">Avaliações</button>
+    </div>
+    <div class="row" style="gap:8px;align-items:flex-start">
+      ${renderInstallButton()}
+      <button class="btn ghost small" data-action="student-logout">Sair</button>
+    </div>
+  </div>`;
+}
+
+function renderAssessmentsTab() {
+  const a = state.assessments;
+  if (a.status === "loading" || a.status === "idle") {
+    return `<section class="card assess-card" aria-label="Avaliações">
+      <h2>Avaliações</h2><p>Carregando tuas avaliações…</p></section>`;
+  }
+  if (a.status === "error") {
+    return `<section class="card assess-card" aria-label="Avaliações">
+      <h2>Avaliações</h2>
+      <p>Não foi possível carregar tuas avaliações agora. Confere a conexão e tenta de novo; se continuar, fala com o Tiago.</p>
+      <button class="btn red small" data-action="retry-assessments">Tentar de novo</button>
+    </section>`;
+  }
+  return renderAssessmentsHtml(a.data, state.assessmentMetric);
+}
+
+/* Avaliações só são buscadas ao abrir a aba (lazy): login e treino não
+   dependem da RPC student_get_assessments. Se o portal já trouxer
+   avaliações embutidas, elas são usadas sem nova chamada. */
+async function loadAssessments(force = false) {
+  if (state.assessments.status === "loading") return;
+  if (state.assessments.status === "ready" && !force) return;
+  const code = state.accessCode;
+  state.assessments = {status: "loading", data: state.assessments.data, error: ""};
+  render();
+  try {
+    let payload;
+    if (state.portal && (state.portal.assessments || state.portal.avaliacoes ||
+        state.portal.reports || state.portal.relatorios)) {
+      payload = state.portal;
+    } else if (BACKEND) {
+      const {data, error} = await sb.rpc("student_get_assessments", {p_access_code: code});
+      if (error) throw error;
+      payload = data;
+    } else {
+      payload = demoAssessmentsPayload(code);
+    }
+    if (state.accessCode !== code || !state.portal) return;
+    state.assessments = {status: "ready", data: normalizeAssessmentsPayload(payload), error: ""};
+  } catch (_) {
+    if (state.accessCode !== code || !state.portal) return;
+    state.assessments = {status: "error", data: null, error: "load-failed"};
+  }
+  render();
+}
+
+/* Demonstração local: avaliações de exemplo SÓ para o Aluno Teste
+   (TE-DEMO), para aprovar a tela. Qualquer outro código da demo (ex.:
+   Daiane) vê o estado vazio amigável. Na publicação o código demo é
+   esvaziado e o backend está ligado, então nada disto aparece. */
+function demoAssessmentsPayload(code) {
+  if (!DEMO_CODE || code !== DEMO_CODE) return {assessments: [], reports: []};
+  const corporal = (id, assessed_on, weight_kg, body_fat_pct, lean_mass_kg,
+      fat_mass_kg, bmi, waist_hip_ratio, perimeters, dobras, conclusion) => ({
+    id, type: "corporal", assessed_on, weight_kg, height_m: 1.78,
+    body_fat_pct, lean_mass_kg, fat_mass_kg, bmi, waist_hip_ratio,
+    data: {
+      perimetros: perimeters,
+      dobras_cutaneas: dobras,
+      classificacoes: [
+        {label: "IMC", value: bmi >= 25 ? "Sobrepeso" : "Peso adequado",
+         reference: "OMS: 18,5 a 24,9 adequado; 25 a 29,9 sobrepeso"},
+        {label: "% de gordura", value: body_fat_pct > 22 ? "Acima do ideal" : "Bom",
+         reference: "Faixa de referência para homens adultos (exemplo da demonstração)"},
+        {label: "RCQ", value: waist_hip_ratio > 0.9 ? "Atenção" : "Adequado",
+         reference: "OMS: até 0,90 para homens"}
+      ]
+    },
+    conclusion,
+    notes: "Avaliação de exemplo da demonstração local."
+  });
+  return {
+    assessments: [
+      corporal("demo-corporal-1", "2026-08-10", 86.4, 25.5, 64.4, 22.0, 27.3, 0.92,
+        {cintura: 94, abdomen: 98, quadril: 102, peito: 104, braco_direito: 36, coxa_direita: 60},
+        {triceps: 16, subescapular: 20, suprailiaca: 24, abdominal: 30, coxa: 18},
+        "Ponto de partida: reduzir gordura mantendo a massa magra."),
+      corporal("demo-corporal-2", "2026-10-12", 83.1, 22.8, 64.2, 18.9, 26.2, 0.89,
+        {cintura: 89, abdomen: 93, quadril: 100, peito: 103, braco_direito: 36, coxa_direita: 59},
+        {triceps: 14, subescapular: 17, suprailiaca: 20, abdominal: 25, coxa: 16},
+        "Boa redução de gordura com massa magra praticamente mantida."),
+      corporal("demo-corporal-3", "2026-12-14", 80.8, 20.6, 64.2, 16.6, 25.5, 0.86,
+        {cintura: 85, abdomen: 89, quadril: 99, peito: 102, braco_direito: 35.5, coxa_direita: 58},
+        {triceps: 12, subescapular: 15, suprailiaca: 17, abdominal: 21, coxa: 14},
+        "Evolução consistente: menos gordura, cintura menor e força subindo."),
+      {
+        id: "demo-forca-1", type: "forca", assessed_on: "2026-12-14",
+        data: {
+          forca: [
+            {exercicio: "Supino reto", um_rm_kg: 80},
+            {exercicio: "Agachamento livre", um_rm_kg: 110},
+            {exercicio: "Levantamento terra", um_rm_kg: 140}
+          ],
+          rml: [
+            {teste: "Flexões de braço", valor: 18},
+            {teste: "Abdominal em 1 min", valor: 32}
+          ]
+        },
+        conclusion: "Base de força boa para o próximo microciclo."
+      },
+      {
+        id: "demo-postural-1", type: "postural", assessed_on: "2026-12-14",
+        data: {postural: {ombros: "Leve protusão", quadril: "Sem desnível aparente"}},
+        photos: [{url: "assets/logo-te-simbolo.png",
+          label: "Exemplo de foto compartilhada (demonstração)"}],
+        notes: "Na avaliação real, aqui entram as fotos posturais compartilhadas pelo Tiago."
+      },
+      {
+        id: "demo-flex-1", type: "flexibilidade", assessed_on: "2026-12-14",
+        data: {flexibilidade: [{teste: "Sentar e alcançar", valor: "24 cm"}]}
+      }
+    ],
+    reports: [
+      {
+        id: "demo-relatorio-1", status: "approved",
+        title: "Evolução de agosto a dezembro",
+        period_label: "10/08/2026 a 14/12/2026",
+        summary: "Exemplo de relatório aprovado: gordura e cintura em queda, massa magra mantida.",
+        assessment_ids: ["demo-corporal-1", "demo-corporal-3"],
+        next_steps: [
+          "Manter o déficit leve e a proteína do plano.",
+          "Progredir cargas nos básicos conforme o 1RM.",
+          "Reavaliar em 12 semanas."
+        ]
+      },
+      {
+        id: "demo-relatorio-rascunho", status: "rascunho",
+        title: "Rascunho que o aluno não vê",
+        assessment_ids: ["demo-corporal-2"],
+        next_steps: ["Não mostrar."]
+      }
+    ]
+  };
 }
 
 function renderRecovery() {
@@ -1148,6 +2008,9 @@ async function studentLogin() {
     sessionStorage.setItem("te_access_code", code);
     state.selectedWorkoutId = state.portal.workouts[0]?.id || null;
     state.summary = null;
+    state.studentTab = "treino";
+    state.assessments = {status: "idle", data: null, error: ""};
+    state.assessmentMetric = "weight";
     restoreCurrentSession();
     toast(`Bem-vindo, ${state.portal.student.name}.`);
   } catch (e) {
@@ -1481,10 +2344,23 @@ document.addEventListener("click", async (event) => {
     else if (action === "student-login") await studentLogin();
     else if (action === "student-logout") {
       state.portal = null; state.accessCode = ""; state.session = null; state.summary = null;
+      state.studentTab = "treino";
+      state.assessments = {status: "idle", data: null, error: ""};
+      state.assessmentMetric = "weight";
       clearRest();
       state.loadDrafts = {};
       sessionStorage.removeItem("te_access_code"); saveCurrentSession(); render();
     }
+    else if (action === "set-student-tab") {
+      state.studentTab = el.dataset.tab === "avaliacoes" ? "avaliacoes" : "treino";
+      render();
+      if (state.studentTab === "avaliacoes") await loadAssessments();
+    }
+    else if (action === "set-assessment-metric") {
+      state.assessmentMetric = el.dataset.metric || "weight";
+      render();
+    }
+    else if (action === "retry-assessments") await loadAssessments(true);
     else if (action === "set-student-view") {
       const view = el.dataset.view === "list" ? "list" : "cards";
       state.studentView = view;
