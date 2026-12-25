@@ -712,12 +712,39 @@ async function installApp() {
   state.installHelp = !state.installHelp;
   render();
 }
+function showUpdateBanner() {
+  if (document.querySelector("#update-banner")) return;
+  const banner = document.createElement("button");
+  banner.id = "update-banner";
+  banner.type = "button";
+  banner.textContent = "Nova versão do app — toque para atualizar";
+  banner.addEventListener("click", () => location.reload());
+  document.body.appendChild(banner);
+}
 function registerServiceWorker() {
   const secure = location.protocol === "https:" ||
     ["localhost", "127.0.0.1"].includes(location.hostname);
   if (!secure || !("serviceWorker" in navigator)) return;
+  // SW novo assumiu com a página aberta: avisa sem recarregar sozinho,
+  // para não interromper treino em andamento nem edição no painel.
+  // Na primeira instalação não há controlador anterior: sem aviso.
+  const hadController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (hadController) showUpdateBanner();
+  });
   // Caminho relativo: funciona na subpasta do GitHub Pages (/treino-aluno-te/).
-  navigator.serviceWorker.register("sw.js", {scope: "./"}).catch(() => {});
+  // updateViaCache "none": o sw.js é sempre conferido na rede, nunca
+  // servido do cache HTTP — atualização chega sem fechar o app.
+  navigator.serviceWorker.register("sw.js", {scope: "./", updateViaCache: "none"})
+    .then((registration) => {
+      registration.update().catch(() => {});
+      document.addEventListener("visibilitychange", () => {
+        if (document.visibilityState === "visible") {
+          registration.update().catch(() => {});
+        }
+      });
+    })
+    .catch(() => {});
 }
 
 function renderStudent() {

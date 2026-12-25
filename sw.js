@@ -2,20 +2,23 @@
 
 /* Service worker do Treino do Aluno TE.
    - Cache somente do app shell estático (HTML/CSS/JS/manifest/ícones/logos).
-   - HTML/JS/CSS/manifest: network-first, para nunca prender versão velha;
-     o cache é só reserva para abrir sem rede.
+   - HTML/JS/CSS/manifest: network-first com revalidação (no-cache),
+     para nunca prender versão velha; o cache é só reserva offline.
+   - index.html referencia app.js/styles.css/config.js com ?v=VERSION;
+     ao republicar, subir VERSION aqui e no index.html juntos.
    - Ícones e logos: cache-first (arquivos estáveis).
    - NUNCA cacheia chamadas ao Supabase, APIs, GIFs de exercício nem
      qualquer dado do aluno: requisições de outra origem, não-GET e
      caminhos fora da lista do shell passam direto para a rede. */
 
-const CACHE = "treino-te-shell-v1";
+const CACHE = "treino-te-shell-20261225-3";
+const VERSION = "20261225-3";
 const SHELL = [
   "./",
   "index.html",
-  "styles.css",
-  "app.js",
-  "config.js",
+  "styles.css?v=20261225-3",
+  "app.js?v=20261225-3",
+  "config.js?v=20261225-3",
   "manifest.webmanifest",
   "assets/icons/icon-192.png",
   "assets/icons/icon-512.png",
@@ -59,16 +62,16 @@ self.addEventListener("fetch", (event) => {
     ? url.pathname.slice(scopePath.length)
     : null;
   const isShell = relative !== null &&
-    (relative === "" || SHELL.includes(relative));
+    (relative === "" || SHELL.some((entry) => entry.split("?")[0] === relative));
   if (!isShell) return; // GIFs e qualquer outro caminho: rede direto.
 
   const cacheKey = relative === "" ? "./" : relative;
 
   if (request.mode === "navigate" || NETWORK_FIRST.test(relative)) {
     event.respondWith(
-      fetch(request)
+      fetch(request.url, { cache: "no-cache", credentials: "same-origin" })
         .then((response) => {
-          if (response.ok && !url.search) {
+          if (response.ok) {
             const copy = response.clone();
             caches.open(CACHE).then((cache) => cache.put(cacheKey, copy));
           }
