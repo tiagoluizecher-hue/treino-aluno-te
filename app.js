@@ -33,6 +33,23 @@ const num = (v, fallback = null) => {
 
 const CONFIG = window.TE_CONFIG || {};
 const BACKEND = Boolean(CONFIG.supabaseUrl && CONFIG.supabaseAnonKey && window.supabase);
+/* Link de recuperação/convite do Supabase Auth: os tokens chegam no hash
+   (#access_token=...&type=recovery) e o supabase-js limpa esse hash ao
+   criar a sessão. Por isso os parâmetros são capturados ANTES de criar o
+   cliente; sem isso a tela de definir nova senha nunca aparece e a senha
+   nunca é gravada. Erros (link expirado) também vêm no hash/query. */
+const AUTH_PARAMS = (() => {
+  const params = new URLSearchParams(location.search.replace(/^\?/, ""));
+  const hash = location.hash.replace(/^#/, "");
+  if (hash.includes("=")) {
+    new URLSearchParams(hash).forEach((v, k) => params.set(k, v));
+  }
+  return params;
+})();
+const AUTH_LINK_TYPE = AUTH_PARAMS.get("type");
+const AUTH_LINK_ERROR = AUTH_PARAMS.get("error_description") || AUTH_PARAMS.get("error") || "";
+const IS_PASSWORD_LINK = ["recovery", "invite"].includes(AUTH_LINK_TYPE) ||
+  Boolean(AUTH_LINK_ERROR && (AUTH_PARAMS.get("error_code") || AUTH_LINK_TYPE));
 const sb = BACKEND ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey) : null;
 const DEMO_CODE = "";
 const DEMO_KEY = "te_interativo_demo_v1";
@@ -186,7 +203,16 @@ function saveDemoDb() {
 }
 
 const state = {
-  route: location.hash.startsWith("#/admin") ? "admin" : "aluno",
+  route: IS_PASSWORD_LINK ? "recovery" :
+    (location.hash.startsWith("#/admin") ? "admin" : "aluno"),
+  recovery: IS_PASSWORD_LINK ? {
+    status: AUTH_LINK_ERROR ? "error" : "form",
+    message: AUTH_LINK_ERROR
+      ? "Este link expirou ou já foi usado. Peça um novo link de recuperação e abra o e-mail mais recente."
+      : "",
+    busy: false
+  } : null,
+  adminNotice: "",
   accessCode: sessionStorage.getItem("te_access_code") || "",
   portal: null,
   selectedWorkoutId: null,
@@ -227,7 +253,7 @@ function shell(content) {
     <div class="brand"><strong>TIAGO ECHER</strong><span>PERSONAL TRAINER</span></div>
     <nav class="top-actions">
       <a class="btn ${state.route === "aluno" ? "red" : "ghost"} small" href="#/aluno">Aluno</a>
-      <a class="btn ${state.route === "admin" ? "red" : "ghost"} small" href="#/admin">Painel do Tiago</a>
+      <a class="btn ${state.route === "admin" || state.route === "recovery" ? "red" : "ghost"} small" href="#/admin">Painel do Tiago</a>
     </nav>
   </div></header>
   <main class="wrap">
@@ -247,7 +273,9 @@ function render() {
   document.documentElement.classList.toggle("student-cards-snap", cardsSnap);
   /* Parágrafos homogêneos valem só para a página do aluno. */
   document.documentElement.classList.toggle("student-page", state.route === "aluno");
-  $("#app").innerHTML = shell(state.route === "admin" ? renderAdmin() : renderStudent());
+  $("#app").innerHTML = shell(
+    state.route === "recovery" ? renderRecovery() :
+    state.route === "admin" ? renderAdmin() : renderStudent());
 }
 
 function currentWorkout() {
@@ -744,6 +772,85 @@ function renderSummary(summary) {
   </section>`;
 }
 
+function renderRecovery() {
+  const r = state.recovery || {status:"error",message:"Link inválido.",busy:false};
+  if (r.status === "error") {
+    return `
+    <section class="hero"><h1>Definir nova senha</h1>
+    <p>Não foi possível usar este link.</p></section>
+    <section class="card" style="max-width:560px;margin:22px auto">
+      <h2>Link expirado ou inválido</h2>
+      <p>${esc(r.message || "Este link expirou ou já foi usado. Peça um novo link de recuperação e abra o e-mail mais recente.")}</p>
+      <a class="btn red" href="#/admin">Ir para o login do painel</a>
+    </section>`;
+  }
+  return `
+  <section class="hero"><h1>Definir nova senha</h1>
+  <p>Escolha a senha do painel do Tiago. Depois de salvar, entre com ela no painel.</p></section>
+  <section class="card" style="max-width:560px;margin:22px auto">
+    <h2>Nova senha</h2>
+    <label for="recovery-password">Nova senha</label>
+    <input id="recovery-password" type="password" autocomplete="new-password" minlength="6">
+    <label for="recovery-password-confirm">Confirmar nova senha</label>
+    <input id="recovery-password-confirm" type="password" autocomplete="new-password" minlength="6">
+    <p class="muted small">Mínimo de 6 caracteres. Use uma senha que só você saiba.</p>
+    ${r.message ? `<p class="small" role="alert">${esc(r.message)}</p>` : ""}
+    <button class="btn red" data-action="recovery-save" ${r.busy ? "disabled" : ""}>${r.busy ? "Salvando..." : "Salvar nova senha"}</button>
+  </section>`;
+}
+
+async function submitRecoveryPassword() {
+  if (!state.recovery || state.recovery.busy) return;
+  const password = $("#recovery-password")?.value || "";
+  const confirm = $("#recovery-password-confirm")?.value || "";
+  if (password.length < 6) {
+    state.recovery.message = "A senha precisa ter pelo menos 6 caracteres.";
+    render(); return;
+  }
+  if (password !== confirm) {
+    state.recovery.message = "As senhas não conferem. Digite a mesma senha nos dois campos.";
+    render(); return;
+  }
+  if (!BACKEND) {
+    state.recovery = {status:"error",busy:false,
+      message:"O portal não está conectado ao Supabase neste endereço, então não dá para salvar a senha aqui."};
+    render(); return;
+  }
+  state.recovery.busy = true;
+  state.recovery.message = "";
+  render();
+  try {
+    /* Garante a sessão do link antes de gravar: o supabase-js pode ainda
+       não ter processado o hash quando a tela abre. */
+    const accessToken = AUTH_PARAMS.get("access_token");
+    const refreshToken = AUTH_PARAMS.get("refresh_token");
+    if (accessToken && refreshToken) {
+      const {error:sessionError} = await sb.auth.setSession({
+        access_token: accessToken, refresh_token: refreshToken
+      });
+      if (sessionError) throw sessionError;
+    }
+    const {error} = await sb.auth.updateUser({password});
+    if (error) throw error;
+    await sb.auth.signOut();
+    state.adminUser = null;
+    state.adminData = null;
+    state.recovery = null;
+    state.adminNotice = "Senha definida com sucesso. Entre com seu e-mail e a nova senha.";
+    state.route = "admin";
+    history.replaceState(null, "", location.pathname + location.search + "#/admin");
+    render();
+    toast("Senha definida com sucesso. Entre no painel com a nova senha.");
+  } catch (e) {
+    state.recovery.busy = false;
+    const msg = String(e?.message || "");
+    state.recovery.message = /expired|invalid|otp|token/i.test(msg)
+      ? "Este link expirou ou já foi usado. Peça um novo link de recuperação e abra o e-mail mais recente."
+      : `Não foi possível salvar a senha: ${msg || "tente de novo."}`;
+    render();
+  }
+}
+
 function adminLoggedIn() { return BACKEND ? Boolean(state.adminUser) : state.adminDemo; }
 
 function renderAdmin() {
@@ -753,6 +860,7 @@ function renderAdmin() {
     <p>Alunos, códigos de acesso, treinos e sessões registradas com cargas, tempos, PSE e comentários.</p></section>
     <section class="card" style="max-width:560px;margin:22px auto">
       <h2>${BACKEND ? "Entrar com e-mail e senha" : "Entrar na demonstração"}</h2>
+      ${state.adminNotice ? `<p class="small" role="status">${esc(state.adminNotice)}</p>` : ""}
       ${BACKEND ? `
         <label for="admin-email">E-mail</label><input id="admin-email" type="email" autocomplete="email">
         <label for="admin-password">Senha</label><input id="admin-password" type="password" autocomplete="current-password">
@@ -1503,6 +1611,7 @@ document.addEventListener("click", async (event) => {
       modal.addEventListener("click",()=>modal.remove());
       document.body.appendChild(modal);
     }
+    else if (action === "recovery-save") await submitRecoveryPassword();
     else if (action === "admin-login" || action === "admin-demo-login") await adminLogin();
     else if (action === "admin-logout") {
       if (BACKEND) await sb.auth.signOut();
@@ -1623,9 +1732,12 @@ document.addEventListener("input", (event) => {
 document.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && event.target.id === "access-code") studentLogin();
   if (event.key === "Enter" && event.target.id === "admin-password") adminLogin();
+  if (event.key === "Enter" && event.target.id === "recovery-password-confirm") submitRecoveryPassword();
 });
 
 window.addEventListener("hashchange", async () => {
+  if (state.route === "recovery" && !location.hash.startsWith("#/")) return;
+  if (location.hash.startsWith("#/")) state.recovery = null;
   state.route = location.hash.startsWith("#/admin") ? "admin" : "aluno";
   if (state.route === "admin" && adminLoggedIn() && !state.adminData) {
     try { await loadAdminData(); } catch (e) { toast(e.message); }
@@ -1649,6 +1761,13 @@ setInterval(() => {
 
 (async function init() {
   if (BACKEND) {
+    sb.auth.onAuthStateChange((event) => {
+      if (event === "PASSWORD_RECOVERY" && state.route !== "recovery") {
+        state.recovery = {status:"form",message:"",busy:false};
+        state.route = "recovery";
+        render();
+      }
+    });
     const {data} = await sb.auth.getSession();
     state.adminUser = data.session?.user || null;
     if (state.route === "admin" && state.adminUser) {
