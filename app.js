@@ -329,6 +329,7 @@ const state = {
   selectedStudentId: null,
   selectedAdminWorkoutId: null,
   exerciseGroupFilter: "TODOS",
+  libraryExerciseId: null,
   generatedCode: "",
   busy: false,
   /* Ficha do aluno no painel (Fase 1 "ver e editar no app"): lista com
@@ -852,6 +853,17 @@ function renderStudent() {
 function videoButton(ex, cls="btn-video-discreto") {
   if (!ex.video_url) return "";
   return `<a class="${cls}" href="${esc(ex.video_url)}" target="_top" rel="noopener" data-action="open-video" aria-label="Ver vídeo de execução de ${esc(ex.name)} no YouTube">▶ Ver vídeo</a>`;
+}
+
+/* Miniatura do GIF no painel (editor de treino e biblioteca): toque
+   amplia pelo mesmo zoom-gif da visão do aluno. loading=lazy para a
+   lista da biblioteca não pesar com centenas de GIFs. Sem GIF, um
+   placeholder discreto no mesmo tamanho, sem quebrar o alinhamento. */
+function exerciseThumb(ex, cls="") {
+  if (!ex.gif_url) {
+    return `<span class="ex-thumb ex-thumb-empty ${cls}" aria-label="Sem GIF neste exercício" title="Sem GIF neste exercício">Sem GIF</span>`;
+  }
+  return `<button type="button" class="ex-thumb ${cls}" data-action="zoom-gif" data-src="${esc(ex.gif_url)}" data-name="${esc(ex.name)}" aria-label="Ampliar GIF de ${esc(ex.name)}"><img src="${esc(ex.gif_url)}" alt="GIF de ${esc(ex.name)}" loading="lazy" decoding="async"></button>`;
 }
 
 function renderExerciseList(workout) {
@@ -2837,8 +2849,11 @@ function renderTreinoTab(entry) {
       ${workoutExercises.map((we, i) => {
         const ex = exerciseById[we.exercise_id] || {};
         return `<div class="card" style="box-shadow:none">
-          <div class="row spread"><strong>${i + 1}. ${esc(ex.name || "Exercício removido")}</strong>
-          <span class="badge">${esc(ex.muscle_group || "")}</span></div>
+          <div class="ex-head-row">${exerciseThumb(ex)}
+            <div class="ex-head-main"><strong>${i + 1}. ${esc(ex.name || "Exercício removido")}</strong>
+            <span class="badge">${esc(ex.muscle_group || "")}</span>
+            ${ex.video_url ? videoButton(ex) : ""}</div>
+          </div>
           <div class="inline-fields">
             <div><label>Séries</label><input type="number" min="1" max="20" data-we-field="sets" data-id="${we.id}" value="${we.sets}"></div>
             <div><label>Reps</label><input data-we-field="reps" data-id="${we.id}" value="${esc(we.reps)}"></div>
@@ -2856,10 +2871,25 @@ function renderTreinoTab(entry) {
           ${groups.map((g) => `<option ${g === state.exerciseGroupFilter ? "selected" : ""}>${esc(g)}</option>`).join("")}
         </select></div>
         <div><label>Exercício</label><select id="library-exercise">
-          ${library.map((e) => `<option value="${e.id}">${esc(e.name)} (${esc(e.muscle_group)})</option>`).join("")}
+          ${library.map((e) => `<option value="${e.id}" ${e.id === (library.find((x) => x.id === state.libraryExerciseId) || library[0])?.id ? "selected" : ""}>${esc(e.name)} (${esc(e.muscle_group)})</option>`).join("")}
         </select></div>
       </div>
+      ${(() => { const sel = library.find((x) => x.id === state.libraryExerciseId) || library[0];
+        return sel ? `<div class="ex-preview">${exerciseThumb(sel, "ex-thumb-lg")}
+          <div class="ex-head-main"><strong>${esc(sel.name)}</strong>
+          <span class="badge">${esc(sel.muscle_group)}</span>
+          ${sel.gif_url ? `<span class="small muted">Toque no GIF para ampliar</span>` : `<span class="small muted">Sem GIF neste exercício</span>`}
+          ${sel.video_url ? videoButton(sel) : ""}</div></div>` : ""; })()}
       <button type="button" class="btn" data-action="add-workout-exercise" style="margin-top:12px">Adicionar ao treino</button>
+      <div class="library-list" aria-label="Exercícios da biblioteca com GIF">
+        ${library.slice(0, 80).map((e) => `<div class="library-row">${exerciseThumb(e)}
+          <div class="ex-head-main"><strong>${esc(e.name)}</strong>
+          <span class="small muted">${esc(e.muscle_group)}${e.gif_url ? "" : " · sem GIF"}</span>
+          ${!e.gif_url && e.video_url ? videoButton(e) : ""}</div>
+          <button type="button" class="btn ghost small" data-action="add-workout-exercise" data-id="${e.id}">Adicionar</button>
+        </div>`).join("")}
+        ${library.length > 80 ? `<p class="small muted">Mostrando 80 de ${library.length} exercícios — escolha um grupamento para ver os demais com GIF.</p>` : ""}
+      </div>
     ` : "<p>Crie o primeiro treino deste aluno.</p>"}
   </section>
   <section aria-label="Biblioteca de exercícios">
@@ -3986,7 +4016,7 @@ document.addEventListener("click", async (event) => {
       await refreshAdmin("Treino criado.");
     }
     else if (action === "add-workout-exercise") {
-      const exerciseId = $("#library-exercise")?.value;
+      const exerciseId = el.dataset.id || $("#library-exercise")?.value;
       if (!exerciseId) return toast("Selecione um exercício.");
       const count = state.adminData.workoutExercises.filter(we=>we.workout_id===state.selectedAdminWorkoutId).length;
       const row = {id:uid(),workout_id:state.selectedAdminWorkoutId,exercise_id:exerciseId,
@@ -4030,7 +4060,8 @@ document.addEventListener("click", async (event) => {
 document.addEventListener("change", async (event) => {
   const el = event.target;
   try {
-    if (el.id === "library-group") { state.exerciseGroupFilter = el.value; render(); }
+    if (el.id === "library-group") { state.exerciseGroupFilter = el.value; state.libraryExerciseId = null; render(); }
+    if (el.id === "library-exercise") { state.libraryExerciseId = el.value; render(); }
     else if (el.id === "export-range") { state.exportRange = el.value; render(); }
     else if (el.matches("[data-cadastro-field]")) {
       currentAdminEntry();

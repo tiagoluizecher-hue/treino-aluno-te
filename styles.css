@@ -418,6 +418,20 @@ html.student-page .workout-guide .guide-line{margin:2px 0;text-align:left}
 .assess-photo{display:block;width:100%;padding:0;border:1px solid var(--line-soft);border-radius:14px;background:#262626;overflow:hidden;cursor:pointer}
 .assess-photo img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block}
 .assess-photos figcaption{color:var(--muted);font-size:.78rem;font-weight:700;margin-top:5px}
+/* Miniaturas de GIF no painel: editor de treino e biblioteca.
+   Toque amplia (zoom-gif); sem GIF, placeholder discreto no mesmo
+   tamanho para o alinhamento não quebrar. */
+.ex-head-row,.ex-preview,.library-row{display:flex;align-items:center;gap:12px}
+.ex-head-main{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;min-width:0;flex:1}
+.ex-thumb{flex:0 0 auto;width:72px;height:72px;padding:0;border:1px solid var(--line-soft);border-radius:14px;background:#fff;overflow:hidden;cursor:pointer}
+.ex-thumb img{width:100%;height:100%;object-fit:contain;display:block}
+.ex-thumb-lg{width:112px;height:112px;border-radius:16px}
+.ex-thumb-empty{display:inline-flex;align-items:center;justify-content:center;background:var(--surface-3);color:var(--muted);font-size:.72rem;font-weight:750;text-align:center;cursor:default}
+.ex-preview{margin-top:12px;padding:12px;border:1px solid var(--line-soft);border-radius:16px;background:var(--surface-2)}
+.library-list{display:grid;gap:8px;margin-top:14px}
+.library-row{padding:8px 10px;border:1px solid var(--line-soft);border-radius:14px;background:var(--surface-2)}
+.library-row .ex-thumb{width:56px;height:56px;border-radius:11px}
+@media(max-width:480px){.ex-thumb{width:60px;height:60px}.ex-thumb-lg{width:92px;height:92px}.library-row .ex-thumb{width:48px;height:48px}}
 .assess-report{border:1px solid var(--line-soft);border-radius:16px;background:#2e2e2e;padding:14px;margin:12px 0}
 .assess-report h3{margin:0}
 .assess-report h4{margin:14px 0 6px}
