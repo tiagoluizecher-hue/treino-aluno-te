@@ -1,0 +1,44 @@
+name: unzip
+on:
+  workflow_dispatch:
+  push:
+    paths: ['treino-aluno-te-publish.zip', '.github/workflows/unzip.yml']
+permissions:
+  contents: write
+jobs:
+  unzip:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract
+        run: |
+          python3 - <<'PY'
+          import zipfile, shutil, pathlib
+          z = zipfile.ZipFile('treino-aluno-te-publish.zip')
+          print(z.namelist())
+          z.extractall('.')
+          if not pathlib.Path('index.html').exists():
+              for p in pathlib.Path('.').rglob('index.html'):
+                  if '.git' in p.parts:
+                      continue
+                  src = p.parent
+                  for item in list(src.iterdir()):
+                      dest = pathlib.Path(item.name)
+                      if dest.exists():
+                          if dest.is_dir():
+                              shutil.rmtree(dest)
+                          else:
+                              dest.unlink()
+                      shutil.move(str(item), str(dest))
+                  shutil.rmtree(src)
+                  break
+          PY
+          rm -f treino-aluno-te-publish.zip
+          rm -f .github/workflows/unzip.yml
+          ls -la
+          test -f index.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Publicar portal do aluno"
+          git push
