@@ -371,7 +371,13 @@ const state = {
   finMonth: null,
   finNotice: null,
   finEditingId: null,
-  finFilter: "todas"
+  finFilter: "todas",
+  /* Relatório de entradas: trimestral/semestral/anual com gráficos. */
+  finView: "mes",
+  finReportPeriod: "anual",
+  finReportYear: null,
+  finReportPart: null,
+  finReportMonth: null
 };
 
 function toast(message) {
@@ -2356,6 +2362,124 @@ function finTotals(charges) {
   return {count: list.length, total, recebido, aberto: total - recebido,
     pagas: list.filter((c) => finChargeStatus(c) === "pago").length};
 }
+/* Relatório de entradas (pedido do Tiago, 2026-12-26): trimestral,
+   semestral ou anual, com gráficos. Entrada = recebido (paid_amount)
+   pelo mês de competência; a receber (amount) e em aberto acompanham.
+   Agregação pura, sem DOM, para testar sem navegador. */
+const FIN_REPORT_PERIODS = [
+  {id: "trimestral", label: "Trimestral", months: 3, parts: 4},
+  {id: "semestral", label: "Semestral", months: 6, parts: 2},
+  {id: "anual", label: "Anual", months: 12, parts: 1}
+];
+const FIN_MONTH_SHORT = ["jan", "fev", "mar", "abr", "mai", "jun",
+  "jul", "ago", "set", "out", "nov", "dez"];
+function finMoneyBR(v) {
+  const n = Number(v) || 0;
+  return n.toLocaleString("pt-BR",
+    {style: "currency", currency: "BRL"});
+}
+function finReportPeriod(id) {
+  return FIN_REPORT_PERIODS.find((p) => p.id === id) ||
+    FIN_REPORT_PERIODS[2];
+}
+/* Parte do ano em que cai um mês "AAAA-MM": trimestre 1–4, semestre
+   1–2, anual sempre 1. */
+function finReportPartFor(periodId, month) {
+  const period = finReportPeriod(periodId);
+  const m = Number(String(month).slice(5, 7)) || 1;
+  return Math.min(period.parts,
+    Math.floor((m - 1) / period.months) + 1);
+}
+function finReportMonths(periodId, year, part) {
+  const period = finReportPeriod(periodId);
+  const y = Math.max(2027, Number(year) || 2027);
+  const p = Math.min(period.parts, Math.max(1, Number(part) || 1));
+  const first = (p - 1) * period.months + 1;
+  return Array.from({length: period.months}, (_, i) =>
+    `${y}-${String(first + i).padStart(2, "0")}`);
+}
+function finReportLabel(periodId, year, part) {
+  const period = finReportPeriod(periodId);
+  const y = Math.max(2027, Number(year) || 2027);
+  if (period.id === "anual") return `Ano de ${y}`;
+  const p = Math.min(period.parts, Math.max(1, Number(part) || 1));
+  return period.id === "trimestral"
+    ? `${p}º trimestre de ${y}` : `${p}º semestre de ${y}`;
+}
+function finReportKind(kind) {
+  return kind === "mensalidade" || kind === "pacote" ? kind : "avulsa";
+}
+function finReportData(charges, periodId, year, part) {
+  const months = finReportMonths(periodId, year, part).map((month) => ({
+    month,
+    label: FIN_MONTH_SHORT[Number(month.slice(5, 7)) - 1],
+    total: 0, recebido: 0, aberto: 0, count: 0,
+    byKind: {mensalidade: 0, pacote: 0, avulsa: 0},
+    byKindTotal: {mensalidade: 0, pacote: 0, avulsa: 0}
+  }));
+  const byMonth = new Map(months.map((m) => [m.month, m]));
+  for (const c of Array.isArray(charges) ? charges : []) {
+    const slot = byMonth.get(String(c?.competence).slice(0, 7));
+    if (!slot) continue;
+    const amount = Number(c.amount) || 0;
+    const paid = finChargePaidAmount(c);
+    const kind = finReportKind(c.kind);
+    slot.total += amount;
+    slot.recebido += paid;
+    slot.count += 1;
+    slot.byKind[kind] += paid;
+    slot.byKindTotal[kind] += amount;
+  }
+  let acumulado = 0;
+  for (const m of months) {
+    m.aberto = m.total - m.recebido;
+    acumulado += m.recebido;
+    m.acumulado = acumulado;
+  }
+  const total = months.reduce((a, m) => a + m.total, 0);
+  const recebido = months.reduce((a, m) => a + m.recebido, 0);
+  const byKind = {mensalidade: 0, pacote: 0, avulsa: 0};
+  const byKindTotal = {mensalidade: 0, pacote: 0, avulsa: 0};
+  for (const m of months) {
+    for (const kind of Object.keys(byKind)) {
+      byKind[kind] += m.byKind[kind];
+      byKindTotal[kind] += m.byKindTotal[kind];
+    }
+  }
+  const best = months.reduce((acc, m) =>
+    m.recebido > (acc?.recebido ?? 0) ? m : acc, null);
+  return {
+    period: finReportPeriod(periodId).id,
+    label: finReportLabel(periodId, year, part),
+    months, total, recebido, aberto: total - recebido,
+    count: months.reduce((a, m) => a + m.count, 0),
+    pctRecebido: total > 0 ? (recebido / total) * 100 : 0,
+    mediaMensal: months.length ? recebido / months.length : 0,
+    melhorMes: best && best.recebido > 0 ? best : null,
+    byKind, byKindTotal
+  };
+}
+function finReportSummaryText(data) {
+  const lines = [
+    `Relatório de entradas — ${data.label}`,
+    `Recebido: ${finMoneyBR(data.recebido)} de ${finMoneyBR(data.total)} ` +
+      `(${data.pctRecebido.toFixed(1).replace(".", ",")}%) · ` +
+      `em aberto ${finMoneyBR(data.aberto)}`,
+    `Média mensal recebida: ${finMoneyBR(data.mediaMensal)}` +
+      (data.melhorMes
+        ? ` · melhor mês: ${finMonthLabel(data.melhorMes.month)} ` +
+          `(${finMoneyBR(data.melhorMes.recebido)})` : ""),
+    "",
+    ...data.months.map((m) =>
+      `${finMonthLabel(m.month)}: recebido ${finMoneyBR(m.recebido)} · ` +
+      `a receber ${finMoneyBR(m.total)} · em aberto ${finMoneyBR(m.aberto)}`),
+    "",
+    `Por tipo (recebido): mensalidades ${finMoneyBR(data.byKind.mensalidade)} · ` +
+      `pacotes ${finMoneyBR(data.byKind.pacote)} · ` +
+      `avulsas ${finMoneyBR(data.byKind.avulsa)}`
+  ];
+  return lines.join("\n");
+}
 function finSortCharges(charges) {
   return [...(Array.isArray(charges) ? charges : [])].sort((a, b) =>
     (a.due_day ?? 99) - (b.due_day ?? 99) ||
@@ -3194,6 +3318,171 @@ function renderChargeRow(c) {
     </div>
   </div>`;
 }
+/* ---------- Relatório de entradas (gráficos SVG, sem biblioteca) ---------- */
+function finAxisMoney(v) {
+  if (!v) return "0";
+  if (Math.abs(v) >= 1000) {
+    return `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1).replace(".", ",")} mil`;
+  }
+  return String(Math.round(v));
+}
+function finReportSelection() {
+  const baseMonth = state.finMonth || finMonthOf();
+  if (!state.finReportYear) {
+    state.finReportYear = Number(baseMonth.slice(0, 4));
+    state.finReportPart = finReportPartFor(state.finReportPeriod, baseMonth);
+  }
+  return {period: state.finReportPeriod, year: state.finReportYear,
+    part: state.finReportPart || 1};
+}
+function renderFinBarsChart(data, selectedMonth) {
+  const W = 360, H = 216, padL = 40, padR = 6, padT = 16, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const max = Math.max(1, ...data.months.map((m) => Math.max(m.total, m.recebido)));
+  const y = (v) => padT + plotH * (1 - v / max);
+  const groupW = plotW / data.months.length;
+  const barW = Math.min(16, groupW * 0.32);
+  const grid = [0, 0.5, 1].map((f) => {
+    const v = max * f, gy = y(v);
+    return `<line class="fin-chart-grid" x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}"></line>
+      <text class="fin-chart-axis" x="${padL - 5}" y="${(gy + 3).toFixed(1)}" text-anchor="end">${finAxisMoney(v)}</text>`;
+  }).join("");
+  const groups = data.months.map((m, i) => {
+    const cx = padL + groupW * i + groupW / 2;
+    const sel = m.month === selectedMonth;
+    const bar = (v, dx, cls) =>
+      `<rect class="${cls}" x="${(cx + dx).toFixed(1)}" y="${y(v).toFixed(1)}" width="${barW.toFixed(1)}" height="${Math.max(0, padT + plotH - y(v)).toFixed(1)}" rx="3"></rect>`;
+    return `<g class="fin-chart-group ${sel ? "selected" : ""}" data-action="fin-report-month" data-month="${m.month}" role="button" aria-label="${esc(finMonthLabel(m.month))}: recebido ${esc(finMoneyBR(m.recebido))}, a receber ${esc(finMoneyBR(m.total))}">
+      <title>${esc(finMonthLabel(m.month))} — recebido ${esc(finMoneyBR(m.recebido))} · a receber ${esc(finMoneyBR(m.total))} · em aberto ${esc(finMoneyBR(m.aberto))}</title>
+      <rect class="fin-chart-hit" x="${(padL + groupW * i).toFixed(1)}" y="${padT}" width="${groupW.toFixed(1)}" height="${plotH}"></rect>
+      ${bar(m.total, -barW - 1.5, "fin-bar-total")}
+      ${bar(m.recebido, 1.5, "fin-bar-received")}
+      <text class="fin-chart-month ${sel ? "selected" : ""}" x="${cx.toFixed(1)}" y="${H - 8}" text-anchor="middle">${m.label}</text>
+    </g>`;
+  }).join("");
+  return `<svg class="fin-chart" viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Barras mensais de ${esc(data.label)}: recebido ${esc(finMoneyBR(data.recebido))} de ${esc(finMoneyBR(data.total))} a receber">
+    ${grid}${groups}</svg>
+    <p class="fin-chart-legend"><span class="fin-swatch received"></span> Recebido
+      <span class="fin-swatch total"></span> A receber · toque num mês para detalhar</p>`;
+}
+function renderFinCumulativeChart(data) {
+  const W = 360, H = 176, padL = 40, padR = 10, padT = 20, padB = 26;
+  const plotW = W - padL - padR, plotH = H - padT - padB;
+  const max = Math.max(1, data.recebido);
+  const x = (i) => data.months.length === 1 ? padL + plotW / 2
+    : padL + plotW * (i / (data.months.length - 1));
+  const y = (v) => padT + plotH * (1 - v / max);
+  const pts = data.months.map((m, i) =>
+    `${x(i).toFixed(1)},${y(m.acumulado).toFixed(1)}`).join(" ");
+  const area = `${padL},${(padT + plotH).toFixed(1)} ${pts} ` +
+    `${x(data.months.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)}`;
+  const grid = [0, 0.5, 1].map((f) => {
+    const v = max * f, gy = y(v);
+    return `<line class="fin-chart-grid" x1="${padL}" y1="${gy.toFixed(1)}" x2="${W - padR}" y2="${gy.toFixed(1)}"></line>
+      <text class="fin-chart-axis" x="${padL - 5}" y="${(gy + 3).toFixed(1)}" text-anchor="end">${finAxisMoney(v)}</text>`;
+  }).join("");
+  return `<svg class="fin-chart" viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Recebido acumulado em ${esc(data.label)}: ${esc(finMoneyBR(data.recebido))} no período">
+    ${grid}
+    <polygon class="fin-area" points="${area}"></polygon>
+    <polyline class="fin-line" points="${pts}"></polyline>
+    ${data.months.map((m, i) =>
+      `<circle class="fin-dot" cx="${x(i).toFixed(1)}" cy="${y(m.acumulado).toFixed(1)}" r="3.5"><title>${esc(finMonthLabel(m.month))}: acumulado ${esc(finMoneyBR(m.acumulado))}</title></circle>
+       <text class="fin-chart-month" x="${x(i).toFixed(1)}" y="${H - 8}" text-anchor="middle">${m.label}</text>`).join("")}
+    <text class="fin-chart-value" x="${(W - padR).toFixed(1)}" y="${Math.max(12, y(data.recebido) - 8).toFixed(1)}" text-anchor="end">${esc(finMoneyBR(data.recebido))}</text>
+  </svg>`;
+}
+function renderFinKindChart(data) {
+  const kinds = [["mensalidade", "Mensalidades"], ["pacote", "Pacotes"],
+    ["avulsa", "Avulsas"]];
+  const W = 360, rowH = 34, H = kinds.length * rowH + 8;
+  const labelW = 92, valueW = 118, trackW = W - labelW - valueW;
+  const max = Math.max(1, ...kinds.map(([k]) => data.byKindTotal[k]));
+  return `<svg class="fin-chart" viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Recebido por tipo em ${esc(data.label)}: mensalidades ${esc(finMoneyBR(data.byKind.mensalidade))}, pacotes ${esc(finMoneyBR(data.byKind.pacote))}, avulsas ${esc(finMoneyBR(data.byKind.avulsa))}">
+    ${kinds.map(([kind, label], i) => {
+      const received = data.byKind[kind], totalKind = data.byKindTotal[kind];
+      const pct = data.recebido > 0 ? (received / data.recebido) * 100 : 0;
+      const yy = 6 + i * rowH;
+      return `<g><title>${label}: recebido ${esc(finMoneyBR(received))} de ${esc(finMoneyBR(totalKind))} a receber</title>
+        <text class="fin-kind-label" x="0" y="${yy + 16}">${label}</text>
+        <rect class="fin-kind-track" x="${labelW}" y="${yy + 4}" width="${(trackW * totalKind / max).toFixed(1)}" height="14" rx="7"></rect>
+        <rect class="fin-kind-bar ${kind}" x="${labelW}" y="${yy + 4}" width="${(trackW * received / max).toFixed(1)}" height="14" rx="7"></rect>
+        <text class="fin-kind-value" x="${W}" y="${yy + 16}" text-anchor="end">${esc(finMoneyBR(received))} · ${pct.toFixed(0)}%</text>
+      </g>`;
+    }).join("")}
+  </svg>
+  <p class="fin-chart-legend">Barra cheia = recebido; fundo = a receber do tipo no período.</p>`;
+}
+function renderFinReport() {
+  const sel = finReportSelection();
+  const data = finReportData(finCharges(), sel.period, sel.year, sel.part);
+  const period = finReportPeriod(sel.period);
+  const selected = data.months.find((m) => m.month === state.finReportMonth) ||
+    data.melhorMes || data.months[0];
+  const pct = data.pctRecebido.toFixed(1).replace(".", ",");
+  return `
+    <div class="tabs" role="tablist" aria-label="Período do relatório">
+      ${FIN_REPORT_PERIODS.map((p) =>
+        `<button type="button" role="tab" aria-selected="${sel.period === p.id}"
+          class="tab ${sel.period === p.id ? "active" : ""}"
+          data-action="fin-report-period" data-period="${p.id}">${p.label}</button>`).join("")}
+    </div>
+    <div class="row spread" style="align-items:center;margin:10px 0">
+      <button type="button" class="btn ghost small" data-action="fin-report-year" data-delta="-1" ${sel.year <= 2027 ? "disabled" : ""}>‹</button>
+      <strong>${esc(data.label)}</strong>
+      <button type="button" class="btn ghost small" data-action="fin-report-year" data-delta="1">›</button>
+    </div>
+    ${period.parts > 1 ? `<div class="tabs" role="tablist" aria-label="Parte do ano">
+      ${Array.from({length: period.parts}, (_, i) => i + 1).map((p) =>
+        `<button type="button" role="tab" aria-selected="${sel.part === p}"
+          class="tab ${sel.part === p ? "active" : ""}"
+          data-action="fin-report-part" data-part="${p}">${p}º ${sel.period === "trimestral" ? "tri" : "sem"}</button>`).join("")}
+    </div>` : ""}
+    ${state.finNotice ? `<p class="file-notice ${state.finNotice.kind === "error" ? "error" : "ok"}" role="status">${esc(state.finNotice.text)}</p>` : ""}
+    <div class="fin-totals">
+      <div class="ok"><span>Recebido</span><strong>${esc(finMoneyBR(data.recebido))}</strong></div>
+      <div><span>A receber</span><strong>${esc(finMoneyBR(data.total))}</strong></div>
+      <div class="open"><span>Em aberto</span><strong>${esc(finMoneyBR(data.aberto))}</strong></div>
+      <div><span>% recebido</span><strong>${pct}%</strong></div>
+      <div><span>Média mensal</span><strong>${esc(finMoneyBR(data.mediaMensal))}</strong></div>
+      <div><span>Melhor mês</span><strong>${data.melhorMes
+        ? `${esc(finMonthLabel(data.melhorMes.month).replace(/ de \d+$/, ""))} · ${esc(finMoneyBR(data.melhorMes.recebido))}`
+        : "—"}</strong></div>
+    </div>
+    ${data.count === 0 ? `<p class="muted">Nenhuma cobrança lançada em ${esc(data.label.toLowerCase())} ainda.
+      As entradas aparecem aqui conforme as mensalidades e pacotes forem lançados e marcados como pagos.</p>` : ""}
+    <h3>Entradas por mês</h3>
+    ${renderFinBarsChart(data, selected.month)}
+    <div class="fin-report-detail" aria-live="polite">
+      <strong style="text-transform:capitalize">${esc(finMonthLabel(selected.month))}</strong> —
+      recebido <strong>${esc(finMoneyBR(selected.recebido))}</strong> ·
+      a receber ${esc(finMoneyBR(selected.total))} ·
+      em aberto ${esc(finMoneyBR(selected.aberto))}<br>
+      <span class="small muted">Mensalidades ${esc(finMoneyBR(selected.byKind.mensalidade))} ·
+      pacotes ${esc(finMoneyBR(selected.byKind.pacote))} ·
+      avulsas ${esc(finMoneyBR(selected.byKind.avulsa))} (recebido)</span>
+    </div>
+    <h3>Recebido acumulado</h3>
+    ${renderFinCumulativeChart(data)}
+    <h3>Por tipo</h3>
+    ${renderFinKindChart(data)}
+    <div class="fin-report-table" role="table" aria-label="Resumo mês a mês">
+      <div class="fin-report-row head" role="row"><span>Mês</span><span>Recebido</span><span>A receber</span><span>Em aberto</span></div>
+      ${data.months.map((m) =>
+        `<button type="button" class="fin-report-row ${m.month === selected.month ? "selected" : ""}"
+          data-action="fin-report-month" data-month="${m.month}">
+          <span style="text-transform:capitalize">${esc(finMonthLabel(m.month).replace(/ de \d+$/, ""))}</span>
+          <span>${esc(finMoneyBR(m.recebido))}</span>
+          <span>${esc(finMoneyBR(m.total))}</span>
+          <span>${esc(finMoneyBR(m.aberto))}</span></button>`).join("")}
+    </div>
+    <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:12px">
+      <button type="button" class="btn red small" data-action="fin-report-copy">Copiar resumo</button>
+      <button type="button" class="btn ghost small" data-action="fin-report-download">Baixar resumo (.txt)</button>
+    </div>`;
+}
 function renderFinanceiro() {
   const month = state.finMonth || (state.finMonth = finMonthOf());
   const charges = finMonthCharges();
@@ -3208,6 +3497,20 @@ function renderFinanceiro() {
   const activeFiles = files.filter((f) => f.active);
   const packages = finCharges().filter((c) => c.kind === "pacote" &&
     finPackageBalance(c) > 0);
+  const viewTabs = `<div class="tabs" role="tablist" aria-label="Visão do financeiro">
+      ${[["mes", "Mês"], ["relatorio", "Relatório"]].map(([id, label]) =>
+        `<button type="button" role="tab" aria-selected="${state.finView === id}"
+          class="tab ${state.finView === id ? "active" : ""}"
+          data-action="fin-view" data-view="${id}">${label}</button>`).join("")}
+    </div>`;
+  if (state.finView === "relatorio") {
+    return `<section class="card" aria-label="Financeiro — relatório de entradas">
+      <h2>Financeiro</h2>
+      ${viewTabs}
+      ${state.adminData.monthlyChargesError ? `<div class="file-alert error" role="alert">${esc(state.adminData.monthlyChargesError)}</div>` : ""}
+      ${renderFinReport()}
+    </section>`;
+  }
   return `<section class="card" aria-label="Financeiro">
     <div class="row spread"><h2>Financeiro</h2>
       <div class="row" style="gap:8px;align-items:center">
@@ -3215,6 +3518,7 @@ function renderFinanceiro() {
         <strong style="text-transform:capitalize">${finMonthLabel(month)}</strong>
         <button type="button" class="btn ghost small" data-action="fin-month" data-delta="1">›</button>
       </div></div>
+    ${viewTabs}
     ${state.finNotice ? `<p class="file-notice ${state.finNotice.kind === "error" ? "error" : "ok"}" role="status">${esc(state.finNotice.text)}</p>` : ""}
     ${state.adminData.monthlyChargesError ? `<div class="file-alert error" role="alert">${esc(state.adminData.monthlyChargesError)}</div>` : ""}
     <div class="fin-totals">
@@ -4198,6 +4502,36 @@ async function finUndoSessionAction(id) {
     render();
   }
 }
+function finCurrentReport() {
+  const sel = finReportSelection();
+  return finReportData(finCharges(), sel.period, sel.year, sel.part);
+}
+async function finReportCopy() {
+  const text = finReportSummaryText(finCurrentReport());
+  try {
+    await navigator.clipboard.writeText(text);
+    state.finNotice = {kind: "ok", text: "Resumo do relatório copiado."};
+  } catch (_) {
+    state.finNotice = {kind: "error",
+      text: "Não consegui copiar neste aparelho — use Baixar resumo."};
+  }
+  render();
+}
+function finReportDownload() {
+  const data = finCurrentReport();
+  const blob = new Blob([finReportSummaryText(data)],
+    {type: "text/plain;charset=utf-8"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `relatorio-entradas-${data.period}-${state.finReportYear}.txt`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  state.finNotice = {kind: "ok", text: "Resumo do relatório baixado."};
+  render();
+}
 async function finDeleteCharge(id) {
   const c = finCharges().find((x) => String(x.id) === String(id));
   if (!c || !confirm(`Excluir ${finKindLabel(c.kind).toLowerCase()} de ${c.student_name} (R$ ${fmtMoneyBR(c.amount)})?`)) return;
@@ -4556,6 +4890,34 @@ document.addEventListener("click", async (event) => {
       state.finEditingId = null; state.finNotice = null; render();
     }
     else if (action === "fin-filter") { state.finFilter = el.dataset.filter; render(); }
+    else if (action === "fin-view") {
+      state.finView = el.dataset.view; state.finNotice = null; render();
+    }
+    else if (action === "fin-report-period") {
+      const baseMonth = state.finMonth || finMonthOf();
+      state.finReportPeriod = el.dataset.period;
+      if (!state.finReportYear) {
+        state.finReportYear = Number(baseMonth.slice(0, 4));
+      }
+      state.finReportPart = finReportPartFor(state.finReportPeriod,
+        state.finReportMonth || baseMonth);
+      state.finNotice = null; render();
+    }
+    else if (action === "fin-report-year") {
+      const sel = finReportSelection();
+      state.finReportYear = Math.max(2027,
+        sel.year + Number(el.dataset.delta));
+      state.finReportMonth = null; state.finNotice = null; render();
+    }
+    else if (action === "fin-report-part") {
+      state.finReportPart = Number(el.dataset.part);
+      state.finReportMonth = null; state.finNotice = null; render();
+    }
+    else if (action === "fin-report-month") {
+      state.finReportMonth = el.dataset.month; render();
+    }
+    else if (action === "fin-report-copy") await finReportCopy();
+    else if (action === "fin-report-download") finReportDownload();
     else if (action === "fin-toggle-paid") await finTogglePaid(el.dataset.id);
     else if (action === "fin-edit") {
       state.finEditingId = state.finEditingId === el.dataset.id || !el.dataset.id
