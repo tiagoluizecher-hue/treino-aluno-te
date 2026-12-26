@@ -2336,6 +2336,22 @@ function finShiftMonth(month, delta) {
   const out = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
   return out < FIN_FIRST_MONTH ? FIN_FIRST_MONTH : out;
 }
+/* Pacote entra como entrada do aluno no mês da VENDA (starts_on),
+   não no mês navegado no financeiro nem no vencimento (regra do
+   Tiago, 2026-12-26). Dois pacotes do mesmo aluno no mesmo mês
+   somam nas entradas do mês — a agregação por mês já soma. */
+function finSaleMonth(startsOn, fallbackMonth) {
+  const day = String(startsOn || "").slice(0, 10);
+  const month = /^\d{4}-\d{2}-\d{2}$/.test(day)
+    ? day.slice(0, 7) : (fallbackMonth || finMonthOf());
+  return month < FIN_FIRST_MONTH ? FIN_FIRST_MONTH : month;
+}
+function finChargeMonth(c) {
+  if (c?.kind === "pacote" && c.starts_on) {
+    return finSaleMonth(c.starts_on, String(c.competence || "").slice(0, 7));
+  }
+  return String(c?.competence || "").slice(0, 7);
+}
 function finMonthLabel(month) {
   const names = ["janeiro","fevereiro","março","abril","maio","junho","julho",
     "agosto","setembro","outubro","novembro","dezembro"];
@@ -2419,7 +2435,7 @@ function finReportData(charges, periodId, year, part) {
   }));
   const byMonth = new Map(months.map((m) => [m.month, m]));
   for (const c of Array.isArray(charges) ? charges : []) {
-    const slot = byMonth.get(String(c?.competence).slice(0, 7));
+    const slot = byMonth.get(finChargeMonth(c));
     if (!slot) continue;
     const amount = Number(c.amount) || 0;
     const paid = finChargePaidAmount(c);
@@ -3230,7 +3246,7 @@ function finCharges() { return state.adminData?.monthlyCharges || []; }
 function finMonthCharges() {
   const month = state.finMonth || finMonthOf();
   return finSortCharges(finCharges().filter((c) =>
-    String(c.competence).slice(0, 7) === month));
+    finChargeMonth(c) === month));
 }
 function finKindLabel(kind) {
   return kind === "pacote" ? "Pacote" : kind === "avulsa" ? "Avulsa" : "Mensalidade";
@@ -3567,13 +3583,15 @@ function renderFinanceiro() {
         <input id="fin-new-amount" inputmode="decimal" placeholder="Ex.: 900,00"></div>
       <div><label for="fin-new-sessions">Aulas do pacote</label>
         <input id="fin-new-sessions" inputmode="numeric" placeholder="Ex.: 10"></div>
+      <div><label for="fin-new-starts">Data da venda / início do pacote</label>
+        <input id="fin-new-starts" type="date" value="${new Date().toISOString().slice(0, 10)}"></div>
       <div><label for="fin-new-valid">Validade do pacote (opcional)</label>
         <input id="fin-new-valid" type="date"></div>
       <div><label for="fin-new-desc">Descrição</label>
         <input id="fin-new-desc" placeholder="Ex.: Pacote 10 aulas"></div>
     </div>
-    <button type="button" class="btn red" data-action="fin-create" style="margin-top:10px">Lançar no mês</button>
-    <p class="small muted">Renovação de pacote é um lançamento novo (o anterior fica no histórico com o saldo dele).</p>
+    <button type="button" class="btn red" data-action="fin-create" style="margin-top:10px">Lançar pacote/cobrança</button>
+    <p class="small muted">O pacote entra como entrada do aluno no mês da data da venda, mesmo que estejas vendo outro mês; dois pacotes no mesmo mês somam. Renovação é um lançamento novo (o anterior fica no histórico com o saldo dele).</p>
   </section>`;
 }
 
@@ -4376,6 +4394,10 @@ async function finSaveEditor(id) {
       render(); return;
     }
     patch.sessions_used = used;
+    /* Mudou a data da venda/início, a entrada muda de mês junto. */
+    if (patch.starts_on) {
+      patch.competence = `${finSaleMonth(patch.starts_on)}-01`;
+    }
   } else {
     delete patch.sessions_total; delete patch.starts_on; delete patch.valid_until;
   }
@@ -4415,8 +4437,9 @@ async function finGenerateMonth() {
   }
 }
 function finApplyPreset(sessions) {
-  const preset = finPackagePreset(sessions,
-    new Date().toISOString().slice(0, 10));
+  const saleDay = document.getElementById("fin-new-starts")?.value ||
+    new Date().toISOString().slice(0, 10);
+  const preset = finPackagePreset(sessions, saleDay);
   if (!preset) return;
   const kind = document.getElementById("fin-new-kind");
   if (kind) kind.value = "pacote";
@@ -4434,7 +4457,13 @@ async function finCreateCharge() {
   const file = (state.adminData.studentFiles || [])
     .find((f) => Number(f.gest_id) === gestId);
   if (!file) return;
-  const month = state.finMonth || finMonthOf();
+  const saleDay = document.getElementById("fin-new-starts")?.value ||
+    new Date().toISOString().slice(0, 10);
+  /* Pacote: competência = mês da venda (starts_on), mesmo com outro
+     mês aberto na tela. Avulsa segue o mês navegado. */
+  const month = kind === "pacote"
+    ? finSaleMonth(saleDay, state.finMonth || finMonthOf())
+    : (state.finMonth || finMonthOf());
   const {errors, patch} = validateChargeDraft({
     kind,
     amount: document.getElementById("fin-new-amount")?.value,
@@ -4442,6 +4471,7 @@ async function finCreateCharge() {
     description: document.getElementById("fin-new-desc")?.value ||
       (kind === "pacote" ? "Pacote de aulas" : "Cobrança avulsa"),
     sessions_total: document.getElementById("fin-new-sessions")?.value,
+    starts_on: saleDay,
     valid_until: document.getElementById("fin-new-valid")?.value
   });
   if (errors.length) {
@@ -4455,7 +4485,7 @@ async function finCreateCharge() {
     paid: false, paid_amount: 0, origin: "painel",
     sessions_total: kind === "pacote" ? patch.sessions_total : null,
     sessions_used: 0,
-    starts_on: kind === "pacote" ? new Date().toISOString().slice(0, 10) : null,
+    starts_on: kind === "pacote" ? saleDay : null,
     valid_until: kind === "pacote" ? patch.valid_until : null,
     session_log: []
   };
