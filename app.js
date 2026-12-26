@@ -2074,6 +2074,8 @@ function validateCadastro(draft) {
       weekly_frequency: weekly,
       monthly_fee: Number.isNaN(fee) ? null : fee,
       due_day: dueDay,
+      /* Não é coluna: saveCadastro grava em profile.billing_mode. */
+      billing_mode: d.billing_mode === "pacote" ? "pacote" : "mensalidade",
       active: Boolean(d.active)
     }
   };
@@ -2299,6 +2301,25 @@ function finPackagePreset(sessions, startISO) {
     starts_on: start, valid_until: until.toISOString().slice(0, 10),
     description: `Pacote ${preset.sessions} aulas`};
 }
+/* Quem compra pacote de aulas NÃO tem mensalidade (regra do Tiago,
+   2026-12-26). Alunos de pacote conhecidos: Guilherme Boeira (9) e
+   Marisete Peruchin (17). A modalidade de cobrança é editável na ficha
+   (Cadastro) e persiste em student_files.profile.billing_mode
+   ("pacote" | "mensalidade") — sem migração; o sync da ficha preserva
+   essa chave. Sem marcação na ficha, vale esta lista padrão. */
+const FIN_PACKAGE_STUDENT_IDS = [9, 17];
+function finBillingMode(file) {
+  const marked = file?.profile?.billing_mode;
+  if (marked === "pacote" || marked === "mensalidade") return marked;
+  return FIN_PACKAGE_STUDENT_IDS.includes(Number(file?.gest_id))
+    ? "pacote" : "mensalidade";
+}
+function finIsPackageStudent(file) {
+  return finBillingMode(file) === "pacote";
+}
+function finPackageStudents(files) {
+  return (files || []).filter((f) => f.active && finIsPackageStudent(f));
+}
 function finMonthOf(date = new Date()) {
   const m = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
   return m < FIN_FIRST_MONTH ? FIN_FIRST_MONTH : m;
@@ -2349,12 +2370,14 @@ function finMissingMonthly(files, charges, month) {
     .filter((c) => c.kind === "mensalidade" &&
       String(c.competence).slice(0, 7) === month)
     .map((c) => String(c.student_gest_id)));
-  return (files || []).filter((f) => f.active &&
+  return (files || []).filter((f) => f.active && !finIsPackageStudent(f) &&
     f.monthly_fee !== null && f.monthly_fee !== undefined &&
     Number(f.monthly_fee) > 0 && !have.has(String(f.gest_id)));
 }
 function finNoFeeStudents(files) {
-  return (files || []).filter((f) => f.active &&
+  /* Aluno de pacote não é pendência de mensalidade: ele não tem
+     mensalidade por regra, mesmo com valor preenchido no cadastro. */
+  return (files || []).filter((f) => f.active && !finIsPackageStudent(f) &&
     (f.monthly_fee === null || f.monthly_fee === undefined));
 }
 function finPackageBalance(c) {
@@ -2535,6 +2558,7 @@ function ensureAdminDrafts(entry) {
     monthly_fee: f?.monthly_fee === null || f?.monthly_fee === undefined
       ? "" : fmtMoneyBR(f.monthly_fee),
     due_day: f?.due_day ?? "",
+    billing_mode: finBillingMode(f),
     active: entry.active
   };
   state.anamDraft = normalizeAnamnesisDraft(f?.anamnesis || {});
@@ -2647,6 +2671,12 @@ function renderCadastroTab(entry) {
         <option value="">Não registrado</option>
         ${[1,2,3,4,5,6,7].map((n) => `<option value="${n}" ${String(d.weekly_frequency) === String(n) ? "selected" : ""}>${n}x por semana</option>`).join("")}
       </select>${emptyHint(d.weekly_frequency)}</div>
+    <div><label for="cad-billing_mode">Cobrança</label>
+      <select id="cad-billing_mode" data-cadastro-field="billing_mode" ${dis}>
+        <option value="mensalidade" ${d.billing_mode !== "pacote" ? "selected" : ""}>Mensalidade</option>
+        <option value="pacote" ${d.billing_mode === "pacote" ? "selected" : ""}>Pacote de aulas (sem mensalidade)</option>
+      </select>
+      ${d.billing_mode === "pacote" ? `<span class="field-hint">Aluno de pacote — sem mensalidade; o financeiro não gera cobrança mensal.</span>` : ""}</div>
     ${field("monthly_fee", "Mensalidade (R$)", `${dis} inputmode="decimal" placeholder="Ex.: 390,00"`)}
     ${field("due_day", "Dia de vencimento", `${dis} inputmode="numeric" placeholder="1 a 31"`)}
   </div>
@@ -3174,6 +3204,7 @@ function renderFinanceiro() {
   const files = state.adminData.studentFiles || [];
   const missing = finMissingMonthly(files, finCharges(), month);
   const noFee = finNoFeeStudents(files);
+  const packageStudents = finPackageStudents(files);
   const activeFiles = files.filter((f) => f.active);
   const packages = finCharges().filter((c) => c.kind === "pacote" &&
     finPackageBalance(c) > 0);
@@ -3197,6 +3228,9 @@ function renderFinanceiro() {
     ${missing.length ? `<div class="file-alert">Faltam gerar ${missing.length} mensalidade(s) de
       ${finMonthLabel(month)} a partir das fichas.
       <button type="button" class="btn red small" data-action="fin-generate">Gerar cobranças do mês</button></div>` : ""}
+    ${packageStudents.length ? `<p class="small muted">Aluno de pacote — sem mensalidade
+      (não gera cobrança mensal; lance o pacote abaixo):
+      ${packageStudents.map((f) => esc(f.name)).join(", ")}.</p>` : ""}
     ${noFee.length ? `<p class="small muted">Ativos sem mensalidade na ficha (sem cobrança gerada —
       preencha na ficha ou lance pacote/avulsa): ${noFee.map((f) => esc(f.name)).join(", ")}.</p>` : ""}
     <div class="tabs" role="tablist" aria-label="Filtro do financeiro">
@@ -3820,7 +3854,9 @@ async function saveCadastro() {
       const anam = buildAnamnesisJson(entry.file.anamnesis || {},
         {...state.anamDraft,
          data: {...state.anamDraft.data, weeklyFrequency: patch.weekly_frequency}});
-      const fullPatch = {...patch, anamnesis: anam};
+      const {billing_mode, ...patchCols} = patch;
+      const profile = {...(entry.file.profile || {}), billing_mode};
+      const fullPatch = {...patchCols, profile, anamnesis: anam};
       if (BACKEND) {
         await saveStudentFileRow(sb, entry.gestId, fullPatch);
       } else {
