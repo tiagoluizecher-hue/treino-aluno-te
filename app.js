@@ -194,8 +194,25 @@ function seedDemoDb() {
      caption:"Foto postural de frente (demonstração)",shared_with_student:false,
      updated_at:demoNow}
   ];
+  const demoCharges = [
+    {id:"80000000-0000-4000-8000-000000000001",gest_id:null,student_gest_id:900001,
+     student_id:studentId,student_name:"Aluno Teste",competence:"2027-01-01",
+     kind:"mensalidade",description:"Mensalidade 01/2027",amount:390,due_day:10,
+     paid:false,paid_amount:0,paid_on:null,payment_method:null,notes:null,
+     sessions_total:null,sessions_used:0,starts_on:null,valid_until:null,
+     session_log:[],origin:"painel",updated_at:demoNow,gest_synced_at:null},
+    {id:"80000000-0000-4000-8000-000000000002",gest_id:null,student_gest_id:900001,
+     student_id:studentId,student_name:"Aluno Teste",competence:"2027-01-01",
+     kind:"pacote",description:"Pacote de aulas (demonstração)",amount:900,due_day:null,
+     paid:true,paid_amount:900,paid_on:"2027-01-05",payment_method:"Pix",notes:null,
+     sessions_total:10,sessions_used:2,starts_on:"2027-01-05",valid_until:"2027-03-06",
+     session_log:[{date:"2027-01-06",type:"aula_dada",note:""},
+                  {date:"2027-01-08",type:"falta_sem_aviso",note:""}],
+     origin:"painel",updated_at:demoNow,gest_synced_at:null}
+  ];
   return {
     version: 2,
+    monthlyCharges: demoCharges,
     studentFiles: demoStudentFiles,
     assessments: demoAdminAssessments,
     assessmentReports: demoAssessmentReports,
@@ -250,6 +267,10 @@ function loadDemoDb() {
            nem nome/datas do microciclo: preenche só campo ausente/vazio
            a partir do seed (fill-only) e troca o título antigo da Daiane,
            que repetia o nome do microciclo, pelo título atual "Pernas". */
+        if (!Array.isArray(db.monthlyCharges)) {
+          db.monthlyCharges = seedDemoDb().monthlyCharges;
+          migrated = true;
+        }
         const seedWorkouts = new Map(seedDemoDb().workouts.map(w => [w.id, w]));
         (db.workouts || []).forEach(w => {
           const seed = seedWorkouts.get(w.id);
@@ -343,7 +364,14 @@ const state = {
   exportRange: "30",
   exportSinceDate: "",
   exportNotice: "",
-  adminFilesError: ""
+  adminFilesError: "",
+  /* Financeiro (Fase 2): área própria do painel, mês a partir de
+     jan/2027, caixinha pago/em aberto de um toque. */
+  adminArea: "alunos",
+  finMonth: null,
+  finNotice: null,
+  finEditingId: null,
+  finFilter: "todas"
 };
 
 function toast(message) {
@@ -2242,6 +2270,158 @@ function parqSummaryAdmin(draft) {
     text:`PAR-Q parcial: ${answered}/7 respondidas, nenhum SIM até aqui. Complete as restantes — o que falta é não registrado — confirmar.`};
 }
 
+
+/* Financeiro (Fase 2): mensalidade, pacote de aulas e avulsa.
+   Regras do Tiago: caixinha de um toque pago/em aberto (verde/vermelho,
+   totais contam o marcado); preço do pacote varia por aluno (campo
+   editável, sem tabela fixa); aula dada desconta 1 do pacote e falta
+   sem aviso também desconta 1; falta com aviso/reposição não desconta.
+   Uso começa em jan/2027 (dez/2026 zerado). Nunca inventar mensalidade,
+   preço ou tamanho de pacote: campo vazio é decisão dele. */
+const FIN_FIRST_MONTH = "2027-01";
+/* Atalhos definidos pelo Tiago (2026-12-26): pacote de 10 aulas vale
+   60 dias, pacote de 20 vale 90 dias. Só preenchem o lançamento —
+   total, validade, descrição e preço continuam editáveis. */
+const FIN_PACKAGE_PRESETS = [
+  {sessions: 10, validDays: 60, label: "Pacote 10 · 60 dias"},
+  {sessions: 20, validDays: 90, label: "Pacote 20 · 90 dias"}
+];
+function finPackagePreset(sessions, startISO) {
+  const preset = FIN_PACKAGE_PRESETS.find(
+    (p) => p.sessions === Number(sessions));
+  if (!preset) return null;
+  const start = String(startISO || "").slice(0, 10);
+  const base = new Date(`${start}T00:00:00Z`);
+  if (!start || Number.isNaN(base.getTime())) return null;
+  const until = new Date(base.getTime() +
+    preset.validDays * 24 * 60 * 60 * 1000);
+  return {sessions_total: preset.sessions, valid_days: preset.validDays,
+    starts_on: start, valid_until: until.toISOString().slice(0, 10),
+    description: `Pacote ${preset.sessions} aulas`};
+}
+function finMonthOf(date = new Date()) {
+  const m = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+  return m < FIN_FIRST_MONTH ? FIN_FIRST_MONTH : m;
+}
+function finShiftMonth(month, delta) {
+  const [y, m] = String(month).split("-").map(Number);
+  const d = new Date(y, m - 1 + delta, 1);
+  const out = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+  return out < FIN_FIRST_MONTH ? FIN_FIRST_MONTH : out;
+}
+function finMonthLabel(month) {
+  const names = ["janeiro","fevereiro","março","abril","maio","junho","julho",
+    "agosto","setembro","outubro","novembro","dezembro"];
+  const [y, m] = String(month).split("-").map(Number);
+  return `${names[m - 1]} de ${y}`;
+}
+function finChargePaidAmount(c) {
+  const amount = Number(c?.amount) || 0;
+  const paid = Number(c?.paid_amount);
+  if (Number.isFinite(paid)) return Math.min(Math.max(paid, 0), amount);
+  return c?.paid ? amount : 0;
+}
+function finChargeStatus(c) {
+  const amount = Number(c?.amount) || 0;
+  const paid = finChargePaidAmount(c);
+  if (amount > 0 && paid >= amount) return "pago";
+  if (paid > 0) return "parcial";
+  return "aberto";
+}
+function finTotals(charges) {
+  const list = Array.isArray(charges) ? charges : [];
+  const total = list.reduce((a, c) => a + (Number(c.amount) || 0), 0);
+  const recebido = list.reduce((a, c) => a + finChargePaidAmount(c), 0);
+  return {count: list.length, total, recebido, aberto: total - recebido,
+    pagas: list.filter((c) => finChargeStatus(c) === "pago").length};
+}
+function finSortCharges(charges) {
+  return [...(Array.isArray(charges) ? charges : [])].sort((a, b) =>
+    (a.due_day ?? 99) - (b.due_day ?? 99) ||
+    adminNormText(a.student_name).localeCompare(adminNormText(b.student_name), "pt-BR") ||
+    String(a.kind).localeCompare(String(b.kind)));
+}
+/* Cobranças de mensalidade que faltam gerar no mês, a partir das fichas
+   ativas com mensalidade preenchida. Sem mensalidade = sem cobrança
+   (nunca inventar); quem falta aparece como pendência na tela. */
+function finMissingMonthly(files, charges, month) {
+  const have = new Set((charges || [])
+    .filter((c) => c.kind === "mensalidade" &&
+      String(c.competence).slice(0, 7) === month)
+    .map((c) => String(c.student_gest_id)));
+  return (files || []).filter((f) => f.active &&
+    f.monthly_fee !== null && f.monthly_fee !== undefined &&
+    Number(f.monthly_fee) > 0 && !have.has(String(f.gest_id)));
+}
+function finNoFeeStudents(files) {
+  return (files || []).filter((f) => f.active &&
+    (f.monthly_fee === null || f.monthly_fee === undefined));
+}
+function finPackageBalance(c) {
+  if (!c || c.kind !== "pacote" || c.sessions_total === null ||
+      c.sessions_total === undefined) return null;
+  return Math.max(0, Number(c.sessions_total) - (Number(c.sessions_used) || 0));
+}
+/* Baixa do pacote: aula_dada e falta_sem_aviso descontam 1;
+   falta_com_aviso só registra no histórico, sem descontar. */
+function finApplySession(c, type, dateISO, note = "") {
+  const log = Array.isArray(c.session_log) ? [...c.session_log] : [];
+  const used = Number(c.sessions_used) || 0;
+  const discounts = type === "aula_dada" || type === "falta_sem_aviso";
+  if (discounts && finPackageBalance(c) <= 0) {
+    throw new Error("Pacote sem saldo: renove ou ajuste o total de aulas.");
+  }
+  log.push({date: dateISO, type, note: String(note || "")});
+  return {sessions_used: discounts ? used + 1 : used, session_log: log};
+}
+function finUndoSession(c) {
+  const log = Array.isArray(c.session_log) ? [...c.session_log] : [];
+  const last = log.pop();
+  if (!last) throw new Error("Nenhuma aula registrada para desfazer.");
+  const discounts = last.type === "aula_dada" || last.type === "falta_sem_aviso";
+  return {sessions_used: Math.max(0,
+    (Number(c.sessions_used) || 0) - (discounts ? 1 : 0)), session_log: log};
+}
+function validateChargeDraft(d) {
+  const errors = [];
+  const amount = parseDecimalBR(d.amount);
+  if (amount === null || Number.isNaN(amount) || amount < 0) {
+    errors.push("Valor inválido — use vírgula decimal (ex.: 390,00).");
+  }
+  const paidAmount = d.paid_amount === "" || d.paid_amount === null ||
+    d.paid_amount === undefined ? 0 : parseDecimalBR(d.paid_amount);
+  if (Number.isNaN(paidAmount) || paidAmount < 0 ||
+      (amount !== null && !Number.isNaN(amount) && paidAmount > amount)) {
+    errors.push("Valor pago deve ficar entre 0 e o valor da cobrança.");
+  }
+  const due = String(d.due_day ?? "").trim();
+  const dueDay = due === "" ? null : Number(due);
+  if (dueDay !== null && (!Number.isInteger(dueDay) || dueDay < 1 || dueDay > 31)) {
+    errors.push("Dia de vencimento entre 1 e 31, ou vazio.");
+  }
+  let sessionsTotal = null;
+  if (d.kind === "pacote") {
+    sessionsTotal = Number(d.sessions_total);
+    if (!Number.isInteger(sessionsTotal) || sessionsTotal <= 0) {
+      errors.push("Pacote: informe o total de aulas (ex.: 10).");
+      sessionsTotal = null;
+    }
+  }
+  return {errors, patch: {
+    amount: Number.isNaN(amount) ? null : amount,
+    paid_amount: Number.isNaN(paidAmount) ? 0 : paidAmount,
+    paid: amount !== null && amount > 0 && paidAmount >= amount,
+    due_day: dueDay,
+    description: String(d.description || "").trim() || null,
+    payment_method: String(d.payment_method || "").trim() || null,
+    paid_on: String(d.paid_on || "").trim() || null,
+    notes: String(d.notes || "").trim() || null,
+    sessions_total: sessionsTotal,
+    starts_on: String(d.starts_on || "").trim() || null,
+    valid_until: String(d.valid_until || "").trim() || null
+  }};
+}
+
 /* Exportar alterações: formato consumido pela sincronização de volta ao
    GEST_TE (frente C), documentado em sync/EXPORTAR-ALTERACOES.md. */
 function exportSinceISO(range, customDate, now = new Date()) {
@@ -2265,11 +2445,13 @@ function filterChangedSince(rows, sinceISO) {
     return Number.isFinite(t) && t >= since;
   });
 }
-function buildExportPayload(studentFiles, assessmentReports, exportedAt) {
+function buildExportPayload(studentFiles, assessmentReports, exportedAt,
+    monthlyCharges) {
   return {
     exported_at: exportedAt || new Date().toISOString(),
     student_files: Array.isArray(studentFiles) ? studentFiles : [],
-    assessment_reports: Array.isArray(assessmentReports) ? assessmentReports : []
+    assessment_reports: Array.isArray(assessmentReports) ? assessmentReports : [],
+    monthly_charges: Array.isArray(monthlyCharges) ? monthlyCharges : []
   };
 }
 /* Relatório criado no painel (ainda não existe no GEST_TE): gest_id
@@ -2312,10 +2494,12 @@ async function fetchExportData(client, sinceISO) {
     if (error) throw new Error(error.message || `Erro ao ler ${table}.`);
     return data || [];
   };
-  const [studentFiles, assessmentReports] = await Promise.all([
-    fetchTable("student_files"), fetchTable("assessment_reports")
+  const [studentFiles, assessmentReports, monthlyCharges] = await Promise.all([
+    fetchTable("student_files"), fetchTable("assessment_reports"),
+    fetchTable("monthly_charges").catch(() => [])
   ]);
-  return buildExportPayload(studentFiles, assessmentReports);
+  return buildExportPayload(studentFiles, assessmentReports, undefined,
+    monthlyCharges);
 }
 /* ADMIN-FILE-END */
 
@@ -2887,6 +3071,174 @@ function renderTreinoTab(entry) {
   </section>`;
 }
 
+/* ---------- Financeiro do painel (Fase 2) ---------- */
+function finCharges() { return state.adminData?.monthlyCharges || []; }
+function finMonthCharges() {
+  const month = state.finMonth || finMonthOf();
+  return finSortCharges(finCharges().filter((c) =>
+    String(c.competence).slice(0, 7) === month));
+}
+function finKindLabel(kind) {
+  return kind === "pacote" ? "Pacote" : kind === "avulsa" ? "Avulsa" : "Mensalidade";
+}
+function finSessionTypeLabel(type) {
+  return type === "aula_dada" ? "Aula dada"
+    : type === "falta_sem_aviso" ? "Falta sem aviso (descontou)"
+    : "Falta com aviso (não descontou)";
+}
+function renderChargeEditor(c) {
+  const id = esc(c.id);
+  return `<div class="fin-editor">
+    <div class="grid two">
+      <div><label>Valor (R$)</label>
+        <input id="fin-amount-${id}" inputmode="decimal" value="${fmtMoneyBR(c.amount)}"></div>
+      <div><label>Já pago (R$)</label>
+        <input id="fin-paid-amount-${id}" inputmode="decimal" value="${fmtMoneyBR(finChargePaidAmount(c))}"></div>
+      <div><label>Vence dia</label>
+        <input id="fin-due-${id}" inputmode="numeric" value="${c.due_day ?? ""}" placeholder="—"></div>
+      <div><label>Forma de pagamento</label>
+        <input id="fin-method-${id}" value="${esc(c.payment_method || "")}" placeholder="Pix, cartão…"></div>
+      <div><label>Pago em</label>
+        <input id="fin-paid-on-${id}" type="date" value="${esc(String(c.paid_on || "").slice(0, 10))}"></div>
+      <div><label>Descrição</label>
+        <input id="fin-desc-${id}" value="${esc(c.description || "")}"></div>
+      ${c.kind === "pacote" ? `
+      <div><label>Total de aulas do pacote</label>
+        <input id="fin-sessions-total-${id}" inputmode="numeric" value="${c.sessions_total ?? ""}"></div>
+      <div><label>Aulas já usadas</label>
+        <input id="fin-sessions-used-${id}" inputmode="numeric" value="${c.sessions_used ?? 0}"></div>
+      <div><label>Início do pacote</label>
+        <input id="fin-starts-${id}" type="date" value="${esc(String(c.starts_on || "").slice(0, 10))}"></div>
+      <div><label>Validade até</label>
+        <input id="fin-valid-${id}" type="date" value="${esc(String(c.valid_until || "").slice(0, 10))}"></div>` : ""}
+    </div>
+    <label>Observações</label>
+    <input id="fin-notes-${id}" value="${esc(c.notes || "")}">
+    <div class="row" style="gap:8px;margin-top:10px;flex-wrap:wrap">
+      <button type="button" class="btn red small" data-action="fin-save" data-id="${id}">Salvar</button>
+      <button type="button" class="btn ghost small" data-action="fin-edit" data-id="">Cancelar</button>
+      ${c.kind !== "mensalidade" ? `<button type="button" class="btn ghost small" data-action="fin-delete" data-id="${id}">Excluir</button>` : ""}
+    </div>
+  </div>`;
+}
+function renderChargeRow(c) {
+  const status = finChargeStatus(c);
+  const paidAmount = finChargePaidAmount(c);
+  const balance = finPackageBalance(c);
+  const log = Array.isArray(c.session_log) ? c.session_log : [];
+  const expired = c.kind === "pacote" && c.valid_until &&
+    String(c.valid_until).slice(0, 10) < new Date().toISOString().slice(0, 10);
+  return `<div class="fin-row ${status}">
+    <button type="button" class="fin-check ${status === "pago" ? "on" : ""}"
+      role="checkbox" aria-checked="${status === "pago"}"
+      aria-label="${status === "pago" ? "Pago — toque para desmarcar" : "Em aberto — toque para marcar pago"}: ${esc(c.student_name)}"
+      data-action="fin-toggle-paid" data-id="${esc(c.id)}">${status === "pago" ? "✓" : ""}</button>
+    <div class="fin-main">
+      <div class="fin-head"><strong>${esc(c.student_name)}</strong>
+        <span class="badge ${c.kind === "pacote" ? "amber" : ""}">${finKindLabel(c.kind)}</span>
+        <span class="badge ${status === "pago" ? "green" : status === "parcial" ? "amber" : "red"}">
+          ${status === "pago" ? "Pago" : status === "parcial" ? "Parcial" : "Em aberto"}</span></div>
+      <div class="list-item-meta">${esc(c.description || finKindLabel(c.kind))}
+        ${c.due_day ? ` · vence dia ${c.due_day}` : ""}
+        ${status === "parcial" ? ` · pago R$ ${fmtMoneyBR(paidAmount)} de R$ ${fmtMoneyBR(c.amount)}` : ""}
+        ${c.paid_on ? ` · pago em ${adminFmtDay(String(c.paid_on).slice(0, 10))}` : ""}
+        ${c.payment_method ? ` · ${esc(c.payment_method)}` : ""}</div>
+      ${c.kind === "pacote" ? `<div class="fin-package">
+        <strong>Saldo: ${balance} de ${c.sessions_total} aulas</strong>
+        <span class="muted">(${c.sessions_used || 0} usadas${c.valid_until ? ` · validade ${adminFmtDay(String(c.valid_until).slice(0, 10))}` : ""}${expired ? " · VENCIDO" : ""})</span>
+        <div class="row" style="gap:8px;flex-wrap:wrap;margin-top:8px">
+          <button type="button" class="btn light small" data-action="fin-session" data-id="${esc(c.id)}" data-type="aula_dada">Registrar aula</button>
+          <button type="button" class="btn ghost small" data-action="fin-session" data-id="${esc(c.id)}" data-type="falta_sem_aviso">Falta sem aviso</button>
+          <button type="button" class="btn ghost small" data-action="fin-session" data-id="${esc(c.id)}" data-type="falta_com_aviso">Falta com aviso</button>
+          ${log.length ? `<button type="button" class="btn ghost small" data-action="fin-undo-session" data-id="${esc(c.id)}">Desfazer última</button>` : ""}
+        </div>
+        ${log.length ? `<details class="fin-log"><summary>Histórico (${log.length})</summary>
+          ${[...log].reverse().map((l) => `<div class="small">${adminFmtDay(l.date)} — ${finSessionTypeLabel(l.type)}${l.note ? ` · ${esc(l.note)}` : ""}</div>`).join("")}
+        </details>` : ""}
+      </div>` : ""}
+      ${state.finEditingId === String(c.id) ? renderChargeEditor(c) : ""}
+    </div>
+    <div class="fin-amount">
+      <strong>R$ ${fmtMoneyBR(c.amount)}</strong>
+      <button type="button" class="btn ghost small" data-action="fin-edit" data-id="${esc(c.id)}">Editar</button>
+    </div>
+  </div>`;
+}
+function renderFinanceiro() {
+  const month = state.finMonth || (state.finMonth = finMonthOf());
+  const charges = finMonthCharges();
+  const visible = charges.filter((c) =>
+    state.finFilter === "todas" || finChargeStatus(c) === state.finFilter ||
+    (state.finFilter === "aberto" && finChargeStatus(c) === "parcial"));
+  const totals = finTotals(charges);
+  const files = state.adminData.studentFiles || [];
+  const missing = finMissingMonthly(files, finCharges(), month);
+  const noFee = finNoFeeStudents(files);
+  const activeFiles = files.filter((f) => f.active);
+  const packages = finCharges().filter((c) => c.kind === "pacote" &&
+    finPackageBalance(c) > 0);
+  return `<section class="card" aria-label="Financeiro">
+    <div class="row spread"><h2>Financeiro</h2>
+      <div class="row" style="gap:8px;align-items:center">
+        <button type="button" class="btn ghost small" data-action="fin-month" data-delta="-1" ${month <= FIN_FIRST_MONTH ? "disabled" : ""}>‹</button>
+        <strong style="text-transform:capitalize">${finMonthLabel(month)}</strong>
+        <button type="button" class="btn ghost small" data-action="fin-month" data-delta="1">›</button>
+      </div></div>
+    ${state.finNotice ? `<p class="file-notice ${state.finNotice.kind === "error" ? "error" : "ok"}" role="status">${esc(state.finNotice.text)}</p>` : ""}
+    ${state.adminData.monthlyChargesError ? `<div class="file-alert error" role="alert">${esc(state.adminData.monthlyChargesError)}</div>` : ""}
+    <div class="fin-totals">
+      <div><span>A receber</span><strong>R$ ${fmtMoneyBR(totals.total)}</strong></div>
+      <div class="ok"><span>Recebido</span><strong>R$ ${fmtMoneyBR(totals.recebido)}</strong></div>
+      <div class="open"><span>Em aberto</span><strong>R$ ${fmtMoneyBR(totals.aberto)}</strong></div>
+      <div><span>Pagas</span><strong>${totals.pagas}/${totals.count}</strong></div>
+    </div>
+    <p class="small muted">Toque na caixinha para marcar pago (verde) ou voltar para em aberto
+    (vermelho). Pagamento parcial: em Editar, informe quanto já foi pago.</p>
+    ${missing.length ? `<div class="file-alert">Faltam gerar ${missing.length} mensalidade(s) de
+      ${finMonthLabel(month)} a partir das fichas.
+      <button type="button" class="btn red small" data-action="fin-generate">Gerar cobranças do mês</button></div>` : ""}
+    ${noFee.length ? `<p class="small muted">Ativos sem mensalidade na ficha (sem cobrança gerada —
+      preencha na ficha ou lance pacote/avulsa): ${noFee.map((f) => esc(f.name)).join(", ")}.</p>` : ""}
+    <div class="tabs" role="tablist" aria-label="Filtro do financeiro">
+      ${[["todas", "Todas"], ["aberto", "Em aberto"], ["pago", "Pagas"]].map(([id, label]) =>
+        `<button type="button" role="tab" aria-selected="${state.finFilter === id}"
+          class="tab ${state.finFilter === id ? "active" : ""}"
+          data-action="fin-filter" data-filter="${id}">${label}</button>`).join("")}
+    </div>
+    ${visible.length ? visible.map(renderChargeRow).join("")
+      : `<p class="muted">Nenhuma cobrança em ${finMonthLabel(month)}${charges.length ? " neste filtro" : ""}.</p>`}
+    ${packages.length ? `<h3>Pacotes com saldo</h3>
+      ${packages.map((c) => `<div class="small"><strong>${esc(c.student_name)}</strong> —
+        saldo ${finPackageBalance(c)} de ${c.sessions_total} aulas
+        ${c.valid_until ? `· validade ${adminFmtDay(String(c.valid_until).slice(0, 10))}` : ""}
+        · ${finChargeStatus(c) === "pago" ? "pago" : "em aberto"}</div>`).join("")}` : ""}
+    <h3>Novo pacote ou cobrança avulsa</h3>
+    <div class="fin-presets" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px">
+      ${FIN_PACKAGE_PRESETS.map((p) => `<button type="button" class="btn light small" data-action="fin-preset" data-sessions="${p.sessions}">${p.label}</button>`).join("")}
+    </div>
+    <div class="grid two">
+      <div><label for="fin-new-student">Aluno</label>
+        <select id="fin-new-student">${activeFiles.map((f) =>
+          `<option value="${f.gest_id}">${esc(f.name)}</option>`).join("")}</select></div>
+      <div><label for="fin-new-kind">Tipo</label>
+        <select id="fin-new-kind">
+          <option value="pacote">Pacote de aulas</option>
+          <option value="avulsa">Cobrança avulsa</option>
+        </select></div>
+      <div><label for="fin-new-amount">Valor (R$) — varia por aluno</label>
+        <input id="fin-new-amount" inputmode="decimal" placeholder="Ex.: 900,00"></div>
+      <div><label for="fin-new-sessions">Aulas do pacote</label>
+        <input id="fin-new-sessions" inputmode="numeric" placeholder="Ex.: 10"></div>
+      <div><label for="fin-new-valid">Validade do pacote (opcional)</label>
+        <input id="fin-new-valid" type="date"></div>
+      <div><label for="fin-new-desc">Descrição</label>
+        <input id="fin-new-desc" placeholder="Ex.: Pacote 10 aulas"></div>
+    </div>
+    <button type="button" class="btn red" data-action="fin-create" style="margin-top:10px">Lançar no mês</button>
+    <p class="small muted">Renovação de pacote é um lançamento novo (o anterior fica no histórico com o saldo dele).</p>
+  </section>`;
+}
+
 function renderAdmin() {
   if (!adminLoggedIn()) {
     return `
@@ -2934,12 +3286,19 @@ function renderAdmin() {
     <span class="row" style="gap:8px;align-items:flex-start">${renderInstallButton()}<button class="btn ghost small" data-action="admin-logout">Sair do painel</button></span>
   </div>
   ${state.adminFilesError ? `<div class="file-alert error" role="alert">${esc(state.adminFilesError)}</div>` : ""}
-
+  <div class="tabs" role="tablist" aria-label="Áreas do painel">
+    ${[["alunos", "Alunos"], ["financeiro", "Financeiro"]].map(([id, label]) =>
+      `<button type="button" role="tab" aria-selected="${state.adminArea === id}"
+        class="tab ${state.adminArea === id ? "active" : ""}"
+        data-action="admin-area" data-area="${id}">${label}</button>`).join("")}
+  </div>
+  ${state.adminArea === "financeiro" ? renderFinanceiro() : `
   <section class="card export-card" aria-label="Exportar alterações">
     <div class="row spread"><h2>Exportar alterações</h2>
     <button type="button" class="btn red small" data-action="export-changes">Exportar alterações</button></div>
-    <p class="small muted">Baixa um JSON com as fichas (student_files) e relatórios
-    (assessment_reports) alterados no período, para sincronizar de volta ao GEST_TE.</p>
+    <p class="small muted">Baixa um JSON com as fichas (student_files), relatórios
+    (assessment_reports) e cobranças (monthly_charges) alterados no período,
+    para sincronizar de volta ao GEST_TE.</p>
     <div class="grid two">
       <div><label for="export-range">Período</label>
         <select id="export-range">
@@ -3010,7 +3369,7 @@ function renderAdmin() {
       </section>` : `<section class="card"><h2>Nenhum aluno</h2>
         <p>Crie o primeiro aluno na lista ao lado ou sincronize as fichas do GEST_TE.</p></section>`}
     </div>
-  </div>`;
+  </div>`}`;
 }
 
 /* ---------- Dados: demonstração e backend ---------- */
@@ -3039,6 +3398,8 @@ async function loadAdminData() {
       sessions: demoDb.sessions,
       setLogs: demoDb.setLogs,
       studentFiles: demoDb.studentFiles || [],
+      monthlyCharges: demoDb.monthlyCharges || [],
+      monthlyChargesError: "",
       assessments: demoDb.assessments || [],
       assessmentReports: demoDb.assessmentReports || [],
       assessmentPhotos: demoDb.assessmentPhotos || []
@@ -3060,7 +3421,8 @@ async function loadAdminData() {
     sb.from("student_files").select("gest_id,student_id,active,name,modality,birth_date,whatsapp,email,objective,weekly_frequency,monthly_fee,due_day,profile,anamnesis,updated_at,gest_synced_at").order("name"),
     sb.from("assessments").select("id,gest_id,student_id,student_gest_id,type,assessed_on,weight_kg,height_m,body_fat_pct,fat_mass_kg,lean_mass_kg,bmi,whr,data,conclusion,notes,shared,updated_at").order("assessed_on",{ascending:false}),
     sb.from("assessment_reports").select("id,gest_id,student_id,student_gest_id,title,period_label,next_steps,approved,assessment_gest_ids,data,updated_at").order("updated_at",{ascending:false}),
-    sb.from("assessment_photos").select("id,gest_id,assessment_id,assessment_gest_id,student_id,student_gest_id,kind,caption,shared_with_student,updated_at")
+    sb.from("assessment_photos").select("id,gest_id,assessment_id,assessment_gest_id,student_id,student_gest_id,kind,caption,shared_with_student,updated_at"),
+    sb.from("monthly_charges").select("id,gest_id,student_gest_id,student_id,student_name,competence,kind,description,amount,due_day,paid,paid_amount,paid_on,payment_method,notes,sessions_total,sessions_used,starts_on,valid_until,session_log,origin,updated_at,gest_synced_at").order("competence",{ascending:false})
   ];
   const [results, fileResults] = await Promise.all([
     Promise.all(queries), Promise.all(fileQueries)
@@ -3068,13 +3430,16 @@ async function loadAdminData() {
   const failed = results.find(r=>r.error);
   if (failed) throw new Error(failed.error.message);
   const [students,exercises,workouts,workoutExercises,sessions,setLogs] = results.map(r=>r.data || []);
-  const [studentFiles,assessments,assessmentReports,assessmentPhotos] =
+  const [studentFiles,assessments,assessmentReports,assessmentPhotos,monthlyCharges] =
     fileResults.map(r=>r.error ? [] : (r.data || []));
   state.adminFilesError = fileResults[0].error
     ? "As fichas do GEST_TE (student_files) ainda não estão disponíveis no Supabase: lista, código, treino e sessões funcionam; cadastro/anamnese liberam depois da sincronização."
     : "";
   state.adminData = {students,exercises,workouts,workoutExercises,sessions,setLogs,
-    studentFiles,assessments,assessmentReports,assessmentPhotos};
+    studentFiles,assessments,assessmentReports,assessmentPhotos,monthlyCharges,
+    monthlyChargesError: fileResults[4]?.error
+      ? "O financeiro (monthly_charges) ainda não está disponível no Supabase: rode a migração 09 e o sync 10 para liberar."
+      : ""};
 }
 async function refreshAdmin(message) {
   await loadAdminData();
@@ -3613,6 +3978,211 @@ async function toggleShared(kind, id) {
   }
 }
 
+/* ---------- Ações do financeiro (Fase 2) ---------- */
+async function finReload(notice) {
+  await loadAdminData();
+  state.finNotice = notice;
+  render();
+}
+async function finSaveCharge(id, patch, okText) {
+  try {
+    if (BACKEND) {
+      await adminUpdateRow(sb, "monthly_charges", "id", id, patch);
+    } else {
+      const row = (demoDb.monthlyCharges || [])
+        .find((c) => String(c.id) === String(id));
+      if (row) { Object.assign(row, patch); demoTouch(row); }
+      saveDemoDb();
+    }
+    await finReload({kind: "ok", text: okText});
+  } catch (e) {
+    state.finNotice = {kind: "error",
+      text: `Não foi possível salvar: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+async function finTogglePaid(id) {
+  const c = finCharges().find((x) => String(x.id) === String(id));
+  if (!c) return;
+  const isPaid = finChargeStatus(c) === "pago";
+  const patch = isPaid
+    ? {paid: false, paid_amount: 0, paid_on: null}
+    : {paid: true, paid_amount: Number(c.amount) || 0,
+       paid_on: new Date().toISOString().slice(0, 10)};
+  await finSaveCharge(id, patch, isPaid
+    ? `${c.student_name}: voltou para em aberto.`
+    : `${c.student_name}: pago ✓`);
+}
+async function finSaveEditor(id) {
+  const c = finCharges().find((x) => String(x.id) === String(id));
+  if (!c) return;
+  const val = (suffix) => document.getElementById(`fin-${suffix}-${CSS.escape(id)}`)?.value ?? "";
+  const {errors, patch} = validateChargeDraft({
+    kind: c.kind, amount: val("amount"), paid_amount: val("paid-amount"),
+    due_day: val("due"), description: val("desc"),
+    payment_method: val("method"), paid_on: val("paid-on"),
+    notes: val("notes"), sessions_total: val("sessions-total"),
+    starts_on: val("starts"), valid_until: val("valid")
+  });
+  if (errors.length) {
+    state.finNotice = {kind: "error", text: errors.join(" ")};
+    render(); return;
+  }
+  if (c.kind === "pacote") {
+    const used = Number(val("sessions-used"));
+    if (!Number.isInteger(used) || used < 0 || used > patch.sessions_total) {
+      state.finNotice = {kind: "error",
+        text: "Aulas usadas deve ficar entre 0 e o total do pacote."};
+      render(); return;
+    }
+    patch.sessions_used = used;
+  } else {
+    delete patch.sessions_total; delete patch.starts_on; delete patch.valid_until;
+  }
+  state.finEditingId = null;
+  await finSaveCharge(id, patch, `Cobrança de ${c.student_name} salva.`);
+}
+async function finGenerateMonth() {
+  const month = state.finMonth || finMonthOf();
+  const missing = finMissingMonthly(state.adminData.studentFiles || [],
+    finCharges(), month);
+  if (!missing.length) return;
+  const rows = missing.map((f) => ({
+    student_gest_id: f.gest_id, student_id: f.student_id || null,
+    student_name: f.name, competence: `${month}-01`, kind: "mensalidade",
+    description: `Mensalidade ${month.slice(5)}/${month.slice(0, 4)}`,
+    amount: Number(f.monthly_fee), due_day: f.due_day ?? null,
+    paid: false, paid_amount: 0, origin: "painel"
+  }));
+  try {
+    if (BACKEND) {
+      const {error} = await sb.from("monthly_charges").insert(rows);
+      if (error) throw new Error(error.message);
+    } else {
+      rows.forEach((r) => demoDb.monthlyCharges.push(
+        {id: uid(), gest_id: null, paid_on: null, payment_method: null,
+         notes: null, sessions_total: null, sessions_used: 0, starts_on: null,
+         valid_until: null, session_log: [], gest_synced_at: null,
+         updated_at: new Date().toISOString(), ...r}));
+      saveDemoDb();
+    }
+    await finReload({kind: "ok",
+      text: `${rows.length} mensalidade(s) de ${finMonthLabel(month)} gerada(s).`});
+  } catch (e) {
+    state.finNotice = {kind: "error",
+      text: `Não foi possível gerar: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+function finApplyPreset(sessions) {
+  const preset = finPackagePreset(sessions,
+    new Date().toISOString().slice(0, 10));
+  if (!preset) return;
+  const kind = document.getElementById("fin-new-kind");
+  if (kind) kind.value = "pacote";
+  const sessionsEl = document.getElementById("fin-new-sessions");
+  if (sessionsEl) sessionsEl.value = preset.sessions_total;
+  const validEl = document.getElementById("fin-new-valid");
+  if (validEl) validEl.value = preset.valid_until;
+  const descEl = document.getElementById("fin-new-desc");
+  if (descEl && !descEl.value.trim()) descEl.value = preset.description;
+  document.getElementById("fin-new-amount")?.focus();
+}
+async function finCreateCharge() {
+  const gestId = Number(document.getElementById("fin-new-student")?.value);
+  const kind = document.getElementById("fin-new-kind")?.value || "pacote";
+  const file = (state.adminData.studentFiles || [])
+    .find((f) => Number(f.gest_id) === gestId);
+  if (!file) return;
+  const month = state.finMonth || finMonthOf();
+  const {errors, patch} = validateChargeDraft({
+    kind,
+    amount: document.getElementById("fin-new-amount")?.value,
+    paid_amount: 0, due_day: "",
+    description: document.getElementById("fin-new-desc")?.value ||
+      (kind === "pacote" ? "Pacote de aulas" : "Cobrança avulsa"),
+    sessions_total: document.getElementById("fin-new-sessions")?.value,
+    valid_until: document.getElementById("fin-new-valid")?.value
+  });
+  if (errors.length) {
+    state.finNotice = {kind: "error", text: errors.join(" ")};
+    render(); return;
+  }
+  const row = {
+    student_gest_id: file.gest_id, student_id: file.student_id || null,
+    student_name: file.name, competence: `${month}-01`, kind,
+    description: patch.description, amount: patch.amount, due_day: null,
+    paid: false, paid_amount: 0, origin: "painel",
+    sessions_total: kind === "pacote" ? patch.sessions_total : null,
+    sessions_used: 0,
+    starts_on: kind === "pacote" ? new Date().toISOString().slice(0, 10) : null,
+    valid_until: kind === "pacote" ? patch.valid_until : null,
+    session_log: []
+  };
+  try {
+    if (BACKEND) {
+      const {error} = await sb.from("monthly_charges").insert(row);
+      if (error) throw new Error(error.message);
+    } else {
+      demoDb.monthlyCharges.push({id: uid(), gest_id: null, paid_on: null,
+        payment_method: null, notes: null, gest_synced_at: null,
+        updated_at: new Date().toISOString(), ...row});
+      saveDemoDb();
+    }
+    await finReload({kind: "ok",
+      text: `${kind === "pacote" ? "Pacote" : "Cobrança"} de ${file.name} lançado em ${finMonthLabel(month)}.`});
+  } catch (e) {
+    state.finNotice = {kind: "error",
+      text: `Não foi possível lançar: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+async function finSession(id, type) {
+  const c = finCharges().find((x) => String(x.id) === String(id));
+  if (!c) return;
+  try {
+    const patch = finApplySession(c, type, new Date().toISOString().slice(0, 10));
+    const balance = finPackageBalance({...c, ...patch});
+    await finSaveCharge(id, patch,
+      `${c.student_name}: ${finSessionTypeLabel(type).toLowerCase()} registrada. Saldo: ${balance} aula(s).`);
+  } catch (e) {
+    state.finNotice = {kind: "error", text: e.message};
+    render();
+  }
+}
+async function finUndoSessionAction(id) {
+  const c = finCharges().find((x) => String(x.id) === String(id));
+  if (!c) return;
+  try {
+    const patch = finUndoSession(c);
+    await finSaveCharge(id, patch,
+      `${c.student_name}: última baixa desfeita. Saldo: ${finPackageBalance({...c, ...patch})} aula(s).`);
+  } catch (e) {
+    state.finNotice = {kind: "error", text: e.message};
+    render();
+  }
+}
+async function finDeleteCharge(id) {
+  const c = finCharges().find((x) => String(x.id) === String(id));
+  if (!c || !confirm(`Excluir ${finKindLabel(c.kind).toLowerCase()} de ${c.student_name} (R$ ${fmtMoneyBR(c.amount)})?`)) return;
+  try {
+    if (BACKEND) {
+      const {error} = await sb.from("monthly_charges").delete().eq("id", id);
+      if (error) throw new Error(error.message);
+    } else {
+      demoDb.monthlyCharges = demoDb.monthlyCharges
+        .filter((x) => String(x.id) !== String(id));
+      saveDemoDb();
+    }
+    state.finEditingId = null;
+    await finReload({kind: "ok", text: "Cobrança excluída."});
+  } catch (e) {
+    state.finNotice = {kind: "error",
+      text: `Não foi possível excluir: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+
 async function exportChanges() {
   try {
     const since = exportSinceISO(state.exportRange, state.exportSinceDate);
@@ -3620,7 +4190,9 @@ async function exportChanges() {
       ? await fetchExportData(sb, since)
       : buildExportPayload(
           filterChangedSince(demoDb.studentFiles || [], since),
-          filterChangedSince(demoDb.assessmentReports || [], since));
+          filterChangedSince(demoDb.assessmentReports || [], since),
+          undefined,
+          filterChangedSince(demoDb.monthlyCharges || [], since));
     const blob = new Blob([JSON.stringify(payload, null, 2)],
       {type: "application/json"});
     const url = URL.createObjectURL(blob);
@@ -3632,8 +4204,9 @@ async function exportChanges() {
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
     state.exportNotice =
-      `Exportado: ${payload.student_files.length} ficha(s) e ` +
-      `${payload.assessment_reports.length} relatório(s) alterado(s) no período.`;
+      `Exportado: ${payload.student_files.length} ficha(s), ` +
+      `${payload.assessment_reports.length} relatório(s) e ` +
+      `${payload.monthly_charges.length} cobrança(s) alterados no período.`;
     render();
     toast("Alterações exportadas em JSON.");
   } catch (e) {
@@ -3941,6 +4514,25 @@ document.addEventListener("click", async (event) => {
     else if (action === "toggle-assessment-shared") await toggleShared("assessment", el.dataset.id);
     else if (action === "toggle-photo-shared") await toggleShared("photo", el.dataset.id);
     else if (action === "export-changes") await exportChanges();
+    else if (action === "admin-area") { state.adminArea = el.dataset.area; state.finNotice = null; render(); }
+    else if (action === "fin-month") {
+      state.finMonth = finShiftMonth(state.finMonth || finMonthOf(), Number(el.dataset.delta));
+      state.finEditingId = null; state.finNotice = null; render();
+    }
+    else if (action === "fin-filter") { state.finFilter = el.dataset.filter; render(); }
+    else if (action === "fin-toggle-paid") await finTogglePaid(el.dataset.id);
+    else if (action === "fin-edit") {
+      state.finEditingId = state.finEditingId === el.dataset.id || !el.dataset.id
+        ? null : el.dataset.id;
+      render();
+    }
+    else if (action === "fin-save") await finSaveEditor(el.dataset.id);
+    else if (action === "fin-generate") await finGenerateMonth();
+    else if (action === "fin-preset") finApplyPreset(el.dataset.sessions);
+    else if (action === "fin-create") await finCreateCharge();
+    else if (action === "fin-session") await finSession(el.dataset.id, el.dataset.type);
+    else if (action === "fin-undo-session") await finUndoSessionAction(el.dataset.id);
+    else if (action === "fin-delete") await finDeleteCharge(el.dataset.id);
     else if (action === "create-student") await createStudent();
     else if (action === "rotate-code") await rotateCode(el.dataset.id);
     else if (action === "toggle-student") {
