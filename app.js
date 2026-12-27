@@ -175,9 +175,23 @@ function seedDemoDb() {
      student_gest_id:900001,type:"corporal",assessed_on:"2026-12-14",weight_kg:80.8,
      height_m:1.78,body_fat_pct:20.6,fat_mass_kg:16.6,lean_mass_kg:64.2,bmi:25.5,whr:0.86,
      data:{perimetros:{cintura:85,abdomen:89,quadril:99},
-       dobras_cutaneas:{triceps:12,subescapular:15,suprailiaca:17,abdominal:21,coxa:14}},
+       dobras_cutaneas:{triceps:12,subescapular:15,suprailiaca:17,abdominal:21,coxa:14},
+       classificacoes:[
+         {key:"imc",label:"IMC",value:"25,5 — sobrepeso"},
+         {key:"bodyFat",label:"% de gordura",value:"20,6% — bom"},
+         {key:"rcq",label:"RCQ",value:"0,86 — adequado"},
+         {key:"cinturaAltura",label:"Cintura/altura",value:"0,48 — adequado"}]},
      conclusion:"Evolução consistente: menos gordura, cintura menor e força subindo.",
-     notes:"Avaliação de exemplo da demonstração local.",shared:true,updated_at:demoNow}
+     notes:"Avaliação de exemplo da demonstração local.",shared:true,updated_at:demoNow},
+    {id:"50000000-0000-4000-8000-000000000004",gest_id:910004,student_id:studentId,
+     student_gest_id:900001,type:"postural",assessed_on:"2026-12-14",
+     data:{postural:{
+       studentSummary:"Postura em evolução: ombros e quadril mais alinhados. Segue o trabalho de mobilidade e fortalecimento do plano.",
+       desvios:"Leve protusão de ombros (demonstração)",
+       corretivos:"Remada e mobilidade torácica (demonstração)",
+       metricas:{ombro_direito_graus:12}}},
+     conclusion:"Conclusão técnica da demonstração — só para o Tiago.",
+     notes:"Observação técnica da demonstração.",shared:true,updated_at:demoNow}
   ];
   const demoAssessmentReports = [
     {id:"60000000-0000-4000-8000-000000000001",gest_id:920001,student_id:studentId,
@@ -1160,10 +1174,20 @@ const ASSESS_REFERENCE_BY_KEY = {
   imc: "OMS/WHO (1995/2000), classificação do IMC em adultos. Indicativo, não diagnóstico",
   bodyFat: "Classificação Pollock & Wilmore (1993) por sexo/idade; estimativa das 7 dobras por Jackson & Pollock (1978, homens) / Jackson, Pollock & Ward (1980, mulheres) + Siri (1961). Indicativo, não diagnóstico",
   rcq: "Bray & Gray (1988), risco por sexo e faixa etária. Indicativo, não diagnóstico",
+  cintura: "OMS/WHO, circunferência da cintura por sexo. Indicativo, não diagnóstico",
+  waist: "OMS/WHO, circunferência da cintura por sexo. Indicativo, não diagnóstico",
+  cinturaAltura: "Relação cintura/altura (Ashwell & Hsieh, 2005): manter a cintura abaixo da metade da altura. Indicativo, não diagnóstico",
+  waistHeight: "Relação cintura/altura (Ashwell & Hsieh, 2005): manter a cintura abaixo da metade da altura. Indicativo, não diagnóstico",
+  "cintura-altura": "Relação cintura/altura (Ashwell & Hsieh, 2005): manter a cintura abaixo da metade da altura. Indicativo, não diagnóstico",
+  flexiteste: "Flexiteste (Araújo, 1986), escore total e classificação por sexo/idade. Indicativo, não diagnóstico",
+  sentarAlcancar: "Sentar e alcançar (Wells & Dillon, 1952), tabela por sexo e faixa etária. Indicativo, não diagnóstico",
+  "sentar-alcancar": "Sentar e alcançar (Wells & Dillon, 1952), tabela por sexo e faixa etária. Indicativo, não diagnóstico",
   "rml-situps": "Pollock & Wilmore (1993), tabela por sexo e faixa etária (a mesma da FICHA ALUNO); flexão de braço das mulheres no protocolo modificado (joelhos apoiados)",
   "rml-pushups": "Pollock & Wilmore (1993), tabela por sexo e faixa etária (a mesma da FICHA ALUNO); flexão de braço das mulheres no protocolo modificado (joelhos apoiados)"
 };
 const ASSESS_REFERENCE_BY_PREFIX = [
+  ["flexiteste", "Flexiteste (Araújo, 1986), escore total e classificação por sexo/idade. Indicativo, não diagnóstico"],
+  ["sentar", "Sentar e alcançar (Wells & Dillon, 1952), tabela por sexo e faixa etária. Indicativo, não diagnóstico"],
   ["forca-", "1RM pela fórmula de Epley (1985); força relativa = 1RM ÷ peso corporal, sem tabela normativa única para aparelhos — comparar com o histórico do aluno"],
   ["rml-", "Pollock & Wilmore (1993), tabela por sexo e faixa etária (a mesma da FICHA ALUNO); flexão de braço das mulheres no protocolo modificado (joelhos apoiados)"]
 ];
@@ -1178,12 +1202,21 @@ function aReferenceFor(key, reference) {
 function aClassifications(raw) {
   const data = aParseJson(raw);
   const out = [];
-  const push = (label, value, reference, key) => {
+  const push = (label, value, reference, key, extra = {}) => {
     if (value === undefined || value === null || value === "") return;
     out.push({
+      key: String(key || aNormKey(label) || ""),
       label: aLabel(label),
       value: typeof value === "object" ? aEntries(value).map((e) => e.value).join(" · ") : String(value),
-      reference: aReferenceFor(key, reference)
+      reference: aReferenceFor(key, reference),
+      /* Escala opcional da régua baixo-normal-alto, quando o GEST_TE
+         mandar: nível pronto, posição 0-1 ou limites numéricos. */
+      level: String(aPick(extra, ["level", "nivel", "tone", "faixa_nivel", "zone", "zona"]) || ""),
+      position: aNum(aPick(extra, ["position", "posicao", "scale_position", "percentile_position"])),
+      scaleMin: aNum(aPick(extra, ["scale_min", "min", "minimo", "scaleMin"])),
+      scaleMax: aNum(aPick(extra, ["scale_max", "max", "maximo", "scaleMax"])),
+      idealMin: aNum(aPick(extra, ["ideal_min", "normal_min", "idealMin", "faixa_min"])),
+      idealMax: aNum(aPick(extra, ["ideal_max", "normal_max", "idealMax", "faixa_max"]))
     });
   };
   if (Array.isArray(data)) {
@@ -1192,16 +1225,16 @@ function aClassifications(raw) {
         push(aPick(item, ["label", "name", "metric", "nome", "indicador"]) || "Classificação",
           aPick(item, ["classification", "classificacao", "value", "valor", "result", "resultado", "label_text"]),
           aPick(item, ["reference", "referencia", "faixa", "range", "ref", "fonte"]),
-          aPick(item, ["key", "chave", "id"]));
+          aPick(item, ["key", "chave", "id"]), item);
       }
     });
   } else if (data && typeof data === "object") {
     Object.entries(data).forEach(([k, v]) => {
       if (v && typeof v === "object" && !Array.isArray(v)) {
-        push(k,
-          aPick(v, ["classification", "classificacao", "value", "valor", "result", "resultado", "label"]),
+        push(aPick(v, ["label", "name", "nome"]) || k,
+          aPick(v, ["classification", "classificacao", "value", "valor", "result", "resultado", "label_text"]),
           aPick(v, ["reference", "referencia", "faixa", "range", "ref", "fonte"]),
-          aPick(v, ["key", "chave", "id"]) || k);
+          aPick(v, ["key", "chave", "id"]) || k, v);
       } else {
         push(k, v, "", k);
       }
@@ -1210,21 +1243,154 @@ function aClassifications(raw) {
   return out;
 }
 
+/* Postural: só 4 vistas (frente/costas/direita/esquerda). O resumo
+   sucinto do aluno pode vir com vários nomes no data/RPC; todo o
+   resto postural (desvios, corretivos, métricas, conclusão técnica,
+   notes) é dado técnico do Tiago e NUNCA vai para a área do aluno,
+   mesmo se a RPC trouxer — o filtro é aqui, no frontend. */
+const POSTURE_VIEWS = [
+  { key: "frente", label: "Frente",
+    aliases: ["frente", "anterior", "front", "vista_frontal", "frontal"] },
+  { key: "costas", label: "Costas",
+    aliases: ["costas", "posterior", "back", "vista_posterior", "dorsal"] },
+  { key: "direita", label: "Direita",
+    aliases: ["direita", "lateral_direita", "lado_direito", "right", "perfil_direito"] },
+  { key: "esquerda", label: "Esquerda",
+    aliases: ["esquerda", "lateral_esquerda", "lado_esquerdo", "left", "perfil_esquerdo"] }
+];
+function aPostureView(raw) {
+  const k = aNormKey(raw);
+  if (!k) return null;
+  for (const view of POSTURE_VIEWS) {
+    if (view.aliases.some((a) => k === a || k.includes(a))) return view;
+  }
+  return null;
+}
+const STUDENT_SUMMARY_KEYS = [
+  "studentSummary", "resumoAluno", "postureStudentSummary",
+  "student_summary", "resumo_aluno", "postural_student_summary",
+  "resumo_postural_aluno", "resumoPosturalAluno", "resumo_para_aluno",
+  "summaryForStudent", "resumo_para_o_aluno", "student_posture_summary"
+];
+function aSummaryText(v) {
+  const parsed = aParseJson(v);
+  const data = parsed === null && typeof v === "string" ? v : parsed;
+  if (Array.isArray(data)) {
+    return data.map((x) => aSummaryText(x)).filter(Boolean).join("\n");
+  }
+  if (data && typeof data === "object") {
+    return String(aPick(data, ["text", "texto", "summary", "resumo", "value", "valor"]) || "").trim();
+  }
+  return String(data ?? "").trim();
+}
+function aStudentSummary(src, detailObj) {
+  const containers = [src, detailObj];
+  for (const base of [src, detailObj]) {
+    if (!base || typeof base !== "object") continue;
+    for (const key of ["postural", "postura", "posture", "postural_assessment",
+      "avaliacao_postural", "posturalAssessment"]) {
+      const nested = aParseJson(base[key]);
+      if (nested && typeof nested === "object" && !Array.isArray(nested)) containers.push(nested);
+    }
+  }
+  for (const container of containers) {
+    const found = aSummaryText(aPick(container, STUDENT_SUMMARY_KEYS));
+    if (found) return found;
+  }
+  return "";
+}
+/* Chaves técnicas que o aluno não vê em nenhuma hipótese. */
+const ASSESS_TECHNICAL_RE =
+  /(postur|desvio|corretiv|corrective|metric|metrica|angulo|angle|assimetr|escoliose|cifose|lordose|protus|rotacao|inclinacao|desnivel|compensac|achado|finding|formula|densidade|density|soma.*dobra|skinfold_sum|notes|observac|conclusao_tecnica|technical|ia_|ai_|rascunho|draft)/;
+function aIsTechnicalKey(key) {
+  return ASSESS_TECHNICAL_RE.test(aNormKey(key));
+}
+/* Dados técnicos posturais para o painel (rótulo "só para você"):
+   desvios, corretivos, métricas, conclusão técnica e notes, venham
+   de onde vierem no data. O resumo do aluno fica fora daqui. */
+function aPosturalTechnical(src, detailObj, groups) {
+  const out = [];
+  const seen = new Set();
+  const push = (label, value) => {
+    const text = aSummaryText(value);
+    if (!text) return;
+    const sig = `${aNormKey(label)}:${text}`;
+    if (seen.has(sig)) return;
+    seen.add(sig);
+    out.push({ label: aLabel(label), value: text });
+  };
+  const pushEntries = (label, raw) => {
+    aEntries(raw).forEach((e) => push(
+      e.label === "Registro" ? label : `${aLabel(label)} — ${e.label}`, e.value));
+  };
+  (groups || []).filter((g) => g.key === "postural")
+    .forEach((g) => g.entries.forEach((e) => {
+      if (STUDENT_SUMMARY_KEYS.some((k) => aNormKey(k) === aNormKey(e.label))) return;
+      push(e.label, e.value);
+    }));
+  const technicalKeys = [
+    "desvios", "deviations", "achados_posturais", "postural_findings",
+    "corretivos", "exercicios_corretivos", "correctives", "corrective_exercises",
+    "metricas", "metrics", "medidas_posturais", "angulos",
+    "conclusao_tecnica", "technical_conclusion", "conclusao_postural",
+    "analise_ia", "ai_analysis", "rascunho_ia"
+  ];
+  for (const base of [src, detailObj]) {
+    if (!base || typeof base !== "object") continue;
+    for (const key of technicalKeys) {
+      if (base[key] !== undefined) pushEntries(key, base[key]);
+    }
+    for (const key of ["postural", "postura", "posture", "postural_assessment",
+      "avaliacao_postural", "posturalAssessment"]) {
+      const nested = aParseJson(base[key]);
+      if (!nested || typeof nested !== "object" || Array.isArray(nested)) continue;
+      Object.entries(nested).forEach(([k, v]) => {
+        if (STUDENT_SUMMARY_KEYS.includes(k) || aNormKey(k) === "resumo") return;
+        if (["photos", "fotos", "views", "vistas"].includes(aNormKey(k))) return;
+        if (v && typeof v === "object") pushEntries(k, v);
+        else push(k, v);
+      });
+    }
+  }
+  return out;
+}
+
 function aPhotos(raw) {
   const data = aParseJson(raw);
-  const list = Array.isArray(data) ? data : data ? [data] : [];
+  /* Mapa por vista {frente: url, costas: {...}} também entra. */
+  let list = Array.isArray(data) ? data : data ? [data] : [];
+  if (data && typeof data === "object" && !Array.isArray(data) &&
+      !aPick(data, ["url", "src", "signed_url", "public_url", "path", "arquivo"])) {
+    list = Object.entries(data).map(([view, v]) =>
+      (v && typeof v === "object") ? { ...v, view } : { url: v, view });
+  }
   return list.map((item) => {
-    if (typeof item === "string") return { url: item, label: "Foto compartilhada" };
+    if (typeof item === "string") {
+      const view = aPostureView(item.split("/").pop());
+      return { url: item, view: view?.key || "",
+        label: view ? view.label : "Foto compartilhada" };
+    }
     if (!item || typeof item !== "object") return null;
     const shared = aPick(item, ["shared", "compartilhada", "shared_with_student", "visible_to_student"]);
     if (shared === false || shared === "false" || shared === 0) return null;
     const url = aPick(item, ["url", "src", "signed_url", "public_url", "path", "arquivo"]);
     if (!url) return null;
+    const rawLabel = String(aPick(item, ["label", "nome", "caption", "kind", "tipo"]) || "");
+    const view = aPostureView(aPick(item, ["view", "vista", "posicao", "position", "kind", "tipo"])) ||
+      aPostureView(rawLabel) || aPostureView(String(url).split("/").pop());
     return {
       url: String(url),
-      label: String(aPick(item, ["label", "view", "posicao", "position", "nome", "caption"]) || "Foto compartilhada")
+      view: view?.key || "",
+      /* Vista conhecida rotula a foto (Frente/Costas/Direita/Esquerda);
+         legenda livre só entra quando não é uma das 4 vistas. */
+      label: view ? view.label : (rawLabel || "Foto compartilhada")
     };
-  }).filter((p) => p && /^(https?:\/\/|data:image\/|assets\/|\/|\.\/)/i.test(p.url));
+  }).filter((p) => p && /^(https?:\/\/|data:image\/|assets\/|\/|\.\/)/i.test(p.url))
+    .sort((a, b) => {
+      const order = POSTURE_VIEWS.map((v) => v.key);
+      const ia = order.indexOf(a.view), ib = order.indexOf(b.view);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    });
 }
 
 const ASSESS_TYPE_LABELS = {
@@ -1261,16 +1427,32 @@ const ASSESS_CONSUMED_KEYS = new Set([
   "perimeters", "perimetros", "circunferencias", "circumferences",
   "skinfolds", "dobras", "dobras_cutaneas", "classifications", "classificacoes",
   "photos", "fotos", "postural_photos", "shared_photos", "fotos_compartilhadas",
-  "tests", "testes", "status", "approved", "aprovado"
+  "tests", "testes", "status", "approved", "aprovado",
+  "waist_height_ratio", "cintura_altura", "relacao_cintura_altura", "rca",
+  "sexo", "sex", "idade", "age", "student_summary", "resumo_aluno",
+  "studentsummary", "resumoaluno", "posturestudentsummary"
 ]);
 
 function normalizeAssessment(raw, index = 0) {
   const src = (raw && typeof raw === "object") ? raw : {};
   const detail = aParseJson(aPick(src, ["data", "detalhes", "details", "payload", "dados"])) || {};
   const detailObj = (detail && typeof detail === "object" && !Array.isArray(detail)) ? detail : {};
+  /* Contêineres aninhados do GEST_TE (antropometria/índices/medidas)
+     entram na leitura defensiva sem mudar o formato esperado. */
+  const nestedContainers = ["antropometria", "anthropometry", "medidas",
+    "indices", "indicadores", "composicao", "composicao_corporal"]
+    .map((k) => aParseJson(detailObj[k]))
+    .filter((v) => v && typeof v === "object" && !Array.isArray(v));
   const from = (keys) => {
     const v = aPick(src, keys);
-    return v !== undefined ? v : aPick(detailObj, keys);
+    if (v !== undefined) return v;
+    const d = aPick(detailObj, keys);
+    if (d !== undefined) return d;
+    for (const container of nestedContainers) {
+      const n = aPick(container, keys);
+      if (n !== undefined) return n;
+    }
+    return undefined;
   };
   const typeRaw = String(from(["type", "tipo", "kind", "category", "categoria"]) || "");
   const typeKey = aNormKey(typeRaw);
@@ -1292,12 +1474,42 @@ function normalizeAssessment(raw, index = 0) {
   }).filter((g) => g.entries.length);
   const consumed = new Set(ASSESS_CONSUMED_KEYS);
   ASSESS_GROUP_DEFS.forEach((def) => def.aliases.forEach((a) => consumed.add(a)));
+  STUDENT_SUMMARY_KEYS.forEach((k) => consumed.add(aNormKey(k)));
+  /* extra = só o que o aluno pode ver; chave técnica (postural,
+     desvios, corretivos, métricas, fórmula, notes...) fica em
+     technicalExtra, visível só no painel do Tiago. */
   const extra = [];
+  const technicalExtra = [];
   Object.entries(detailObj).forEach(([k, v]) => {
     if (consumed.has(aNormKey(k)) || v === null || v === undefined || v === "") return;
-    const entries = aEntries(v);
-    if (entries.length) extra.push({ title: aLabel(k), entries });
+    const entries = aEntries(v).filter((e) =>
+      !STUDENT_SUMMARY_KEYS.some((key) => aNormKey(key) === aNormKey(e.label)));
+    if (!entries.length) return;
+    (aIsTechnicalKey(k) ? technicalExtra : extra)
+      .push({ title: aLabel(k), entries });
   });
+  const perimeters = aNumericMap(from(["perimeters", "perimetros", "circunferencias", "circumferences"]));
+  let waistHeightRatio = aNum(from(["waist_height_ratio", "cintura_altura",
+    "relacao_cintura_altura", "rca", "waistHeightRatio", "cinturaAltura"]));
+  if (waistHeightRatio === null && perimeters.cintura && heightM) {
+    waistHeightRatio = perimeters.cintura.value / (heightM * 100);
+  }
+  const studentSummary = aStudentSummary(src, detailObj);
+  const posturalTechnical = aPosturalTechnical(src, detailObj, groups);
+  const posturalPhotos = [];
+  for (const base of [src, detailObj]) {
+    for (const key of ["postural", "postura", "posture", "postural_assessment",
+      "avaliacao_postural", "posturalAssessment"]) {
+      const nested = aParseJson(base?.[key]);
+      if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+        posturalPhotos.push(...aPhotos(aPick(nested, ["photos", "fotos", "views", "vistas"])));
+      }
+    }
+  }
+  const photosByUrl = new Map();
+  [...aPhotos(from(["photos", "fotos", "shared_photos", "fotos_compartilhadas"])),
+   ...aPhotos(from(["postural_photos", "fotos_posturais"])), ...posturalPhotos]
+    .forEach((photo) => { const k = `${photo.url}|${photo.view}`; if (!photosByUrl.has(k)) photosByUrl.set(k, photo); });
   const assessment = {
     id: String(aPick(src, ["id", "assessment_id", "avaliacao_id"]) ?? `avaliacao-${index + 1}`),
     type: typeRaw,
@@ -1313,18 +1525,27 @@ function normalizeAssessment(raw, index = 0) {
     fatMassKg: aNum(from(["fat_mass_kg", "massa_gorda_kg", "massa_gorda", "fat_mass"])),
     bmi: aNum(from(["bmi", "imc"])),
     waistHipRatio: aNum(from(["waist_hip_ratio", "rcq", "waist_hip", "relacao_cintura_quadril"])),
-    perimeters: aNumericMap(from(["perimeters", "perimetros", "circunferencias", "circumferences"])),
+    waistHeightRatio,
+    perimeters,
     skinfolds: aNumericMap(from(["skinfolds", "dobras", "dobras_cutaneas"])),
     classifications: aClassifications(from(["classifications", "classificacoes"])),
-    groups,
+    /* Grupo postural NÃO fica em groups (visão do aluno): ele vira
+       posturalTechnical, só do painel. */
+    groups: groups.filter((g) => g.key !== "postural"),
     extra,
+    technicalExtra,
+    studentSummary,
+    posturalTechnical,
     conclusion: String(from(["conclusion", "conclusao"]) || ""),
     notes: String(from(["notes", "observacoes", "obs", "comentarios"]) || ""),
-    photos: [
-      ...aPhotos(from(["photos", "fotos", "shared_photos", "fotos_compartilhadas"])),
-      ...aPhotos(from(["postural_photos"]))
-    ]
+    photos: [...photosByUrl.values()].sort((a, b) => {
+      const order = POSTURE_VIEWS.map((v) => v.key);
+      const ia = order.indexOf(a.view), ib = order.indexOf(b.view);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib);
+    })
   };
+  assessment.isPostural = ["postural", "postura"].includes(typeKey) ||
+    Boolean(studentSummary) || posturalTechnical.length > 0;
   assessment.isBody = ["corporal", "composicao_corporal", "antropometrica",
     "antropometria", "body", "body_composition"].includes(typeKey) ||
     assessment.weightKg !== null || assessment.bodyFatPct !== null;
@@ -1484,7 +1705,353 @@ function aNumericEntries(map, unit) {
     .map(([, item]) => ({ label: item.label, value: aFmtUnit(item.value, unit) }));
 }
 
-function renderAssessmentDetail(a) {
+/* Classificação: chip curto (parte depois do travessão), tom e
+   posição na régua baixo-normal-alto. Escala numérica do dado manda;
+   sem escala, o texto da classificação indica o trecho. */
+function aClassificationChipText(c) {
+  const value = String(c?.value || "").trim();
+  const parts = value.split(/\s+[—–-]\s+/);
+  if (parts.length > 1 && aNum(parts[0]) !== null) return parts.slice(1).join(" — ").trim();
+  return value;
+}
+function aClassificationScale(c) {
+  const text = aNormKey(`${c?.level || ""} ${c?.value || ""}`).replace(/_/g, " ");
+  let segment = "normal";
+  if (/\b(baixo|baixa|abaixo|magro|deficit|fraco|insuficiente|low)\b/.test(text)) segment = "low";
+  else if (/\b(alto|alta|acima|sobrepeso|obesidade|elevado|excelente|high)\b/.test(text) ||
+           /risco alto|muito bom/.test(text)) segment = "high";
+  else if (/\b(moderado|atencao|limitrofe|borderline|regular)\b/.test(text)) segment = "attention";
+  let tone = "neutral";
+  if (/\b(normal|adequado|adequada|bom|boa|ideal|esperado|saudavel|excelente)\b/.test(text) ||
+      /muito bom/.test(text)) tone = "good";
+  else if (/obesidade|risco alto|\b(ruim|fraco)\b/.test(text)) tone = "bad";
+  else if (/\b(moderado|atencao|sobrepeso|abaixo|acima|limitrofe|regular|baixo|alto)\b/.test(text)) tone = "attention";
+  let position = null;
+  if (c?.position !== null && c?.position !== undefined) {
+    position = c.position > 1 ? c.position / 100 : c.position;
+  } else {
+    const numeric = aNum(c?.value);
+    if (numeric !== null && c?.idealMin !== null && c?.idealMin !== undefined &&
+        c?.idealMax !== null && c?.idealMax !== undefined &&
+        c.idealMax > c.idealMin) {
+      /* Faixa ideal ocupa o terço central da régua. */
+      const span = c.idealMax - c.idealMin;
+      position = numeric < c.idealMin
+        ? (1 / 3) * Math.max(0, 1 - (c.idealMin - numeric) / span)
+        : numeric > c.idealMax
+          ? (2 / 3) + (1 / 3) * Math.min(1, (numeric - c.idealMax) / span)
+          : (1 / 3) + (1 / 3) * ((numeric - c.idealMin) / span);
+    } else if (numeric !== null && c?.scaleMin !== null && c?.scaleMin !== undefined &&
+        c?.scaleMax !== null && c?.scaleMax !== undefined &&
+        c.scaleMax > c.scaleMin) {
+      position = (numeric - c.scaleMin) / (c.scaleMax - c.scaleMin);
+    }
+  }
+  if (position === null) {
+    position = { low: 1 / 6, normal: 1 / 2, attention: 0.62, high: 5 / 6 }[segment];
+  }
+  position = Math.min(0.97, Math.max(0.03, position));
+  return { segment, tone, position };
+}
+function renderClassificationRuler(c) {
+  const scale = aClassificationScale(c);
+  const pct = (scale.position * 100).toFixed(1);
+  return `<div class="assess-ruler-row">
+    <div class="assess-ruler-head"><strong>${aEsc(c.label)}</strong>
+      <span class="assess-chip tone-${scale.tone}">${aEsc(aClassificationChipText(c))}</span></div>
+    <div class="assess-ruler" role="img"
+      aria-label="${aEsc(c.label)}: ${aEsc(c.value)} (régua baixo, normal, alto)">
+      <span class="assess-ruler-seg seg-low"></span><span class="assess-ruler-seg seg-normal"></span><span class="assess-ruler-seg seg-high"></span>
+      <span class="assess-ruler-marker tone-${scale.tone}" style="left:${pct}%"></span>
+    </div>
+    <div class="assess-ruler-labels" aria-hidden="true"><span>Baixo</span><span>Normal</span><span>Alto</span></div>
+  </div>`;
+}
+function latestClassifications(assessments) {
+  const sorted = [...(assessments || [])].sort((a, b) => b.dateValue - a.dateValue);
+  const byKey = new Map();
+  sorted.forEach((a) => (a.classifications || []).forEach((c) => {
+    const key = aNormKey(c.key || c.label);
+    if (key && !byKey.has(key)) byKey.set(key, c);
+  }));
+  return [...byKey.values()];
+}
+function renderClassificationRulers(assessments) {
+  const classifications = latestClassifications(assessments);
+  if (!classifications.length) return "";
+  const refs = [...new Set(classifications.map((c) => c.reference).filter(Boolean))];
+  return `<section class="card assess-card" aria-label="Classificações atuais">
+    <h2>Classificações atuais</h2>
+    <p>Onde cada índice está na régua baixo · normal · alto, pela classificação mais recente.</p>
+    ${classifications.map(renderClassificationRuler).join("")}
+    ${refs.length ? `<div class="assess-footnotes">${refs.map((r, i) =>
+      `<p><sup>${i + 1}</sup> Referência: ${aEsc(r)}</p>`).join("")}</div>` : ""}
+  </section>`;
+}
+
+/* Planilha antropométrica: blocos, medidas nas linhas, datas nas
+   colunas, variação com seta/cor, chip de classificação na coluna
+   mais recente e referência em rodapé. Aluno: resumida, sem dobras
+   nem fórmula. Painel: completa, com dobras. */
+const SHEET_CLASSIFICATION_ALIASES = {
+  weight: ["peso", "weight"],
+  body_fat: ["bodyfat", "body_fat", "percentual_gordura", "percentual_de_gordura", "gordura"],
+  lean_mass: ["massa_magra", "lean_mass", "leanmass"],
+  fat_mass: ["massa_gorda", "fat_mass", "fatmass"],
+  bmi: ["imc", "bmi"],
+  rcq: ["rcq", "waist_hip_ratio", "relacao_cintura_quadril"],
+  waist_height: ["cinturaaltura", "cintura_altura", "waistheight", "waist_height",
+    "relacao_cintura_altura", "rca"],
+  cintura: ["cintura", "waist"]
+};
+function aClassificationForRow(assessment, rowKey) {
+  const aliases = SHEET_CLASSIFICATION_ALIASES[rowKey] || [aNormKey(rowKey)];
+  return (assessment.classifications || []).find((c) => {
+    const key = aNormKey(c.key).replace(/_/g, "");
+    const label = aNormKey(c.label);
+    return aliases.some((alias) => {
+      const a = aNormKey(alias);
+      return key === a.replace(/_/g, "") || label === a;
+    });
+  }) || null;
+}
+function buildAnthropometrySheet(assessments, audience = "student") {
+  const columns = (assessments || [])
+    .filter((a) => a.isBody || Object.keys(a.perimeters || {}).length ||
+      (audience === "admin" && Object.keys(a.skinfolds || {}).length))
+    .sort((a, b) => a.dateValue - b.dateValue);
+  if (!columns.length) return { columns: [], blocks: [], references: [] };
+  const row = (key, label, unit, decimals, get, betterWhen = null) => {
+    const values = columns.map((a) => get(a));
+    const present = values.filter((v) => v !== null && v !== undefined && Number.isFinite(v));
+    const delta = present.length > 1 ? present[present.length - 1] - present[0] : null;
+    const classifications = columns.map((a) => aClassificationForRow(a, key));
+    return { key, label, unit, decimals, values, delta, betterWhen, classifications,
+      latestClassification: [...classifications].reverse().find(Boolean) || null };
+  };
+  const blocks = [];
+  const addBlock = (key, title, rows) => {
+    const kept = rows.filter((r) => r.values.some((v) => v !== null && v !== undefined));
+    if (kept.length) blocks.push({ key, title, rows: kept });
+  };
+  addBlock("composicao", "Composição corporal", [
+    row("weight", "Peso", "kg", 1, (a) => a.weightKg),
+    row("height", "Altura", "m", 2, (a) => a.heightM),
+    row("body_fat", "% de gordura", "%", 1, (a) => a.bodyFatPct, "down"),
+    row("lean_mass", "Massa magra", "kg", 1, (a) => a.leanMassKg, "up"),
+    row("fat_mass", "Massa gorda", "kg", 1, (a) => a.fatMassKg, "down")
+  ]);
+  addBlock("indices", "Índices", [
+    row("bmi", "IMC", "", 1, (a) => a.bmi),
+    row("rcq", "RCQ (cintura/quadril)", "", 2, (a) => a.waistHipRatio, "down"),
+    row("waist_height", "Cintura/altura", "", 2, (a) => a.waistHeightRatio, "down")
+  ]);
+  const perimeterKeys = [];
+  columns.forEach((a) => Object.keys(a.perimeters || {}).forEach((k) => {
+    if (!perimeterKeys.includes(k)) perimeterKeys.push(k);
+  }));
+  const perimeterOrder = ["cintura", "abdomen", "quadril"];
+  perimeterKeys.sort((a, b) =>
+    (perimeterOrder.indexOf(a) < 0 ? 99 : perimeterOrder.indexOf(a)) -
+    (perimeterOrder.indexOf(b) < 0 ? 99 : perimeterOrder.indexOf(b)) ||
+    a.localeCompare(b));
+  addBlock("perimetros", "Perímetros", perimeterKeys.map((k) =>
+    row(k, columns.find((a) => a.perimeters[k])?.perimeters[k].label || aLabel(k),
+      "cm", 1, (a) => a.perimeters[k]?.value ?? null,
+      ["cintura", "abdomen"].includes(k) ? "down" : null)));
+  if (audience === "admin") {
+    const skinfoldKeys = [];
+    columns.forEach((a) => Object.keys(a.skinfolds || {}).forEach((k) => {
+      if (!skinfoldKeys.includes(k)) skinfoldKeys.push(k);
+    }));
+    addBlock("dobras", "Dobras cutâneas (só para você)", skinfoldKeys.map((k) =>
+      row(`dobra_${k}`, columns.find((a) => a.skinfolds[k])?.skinfolds[k].label || aLabel(k),
+        "mm", 1, (a) => a.skinfolds[k]?.value ?? null, "down")));
+  }
+  /* Testes físicos (força relativa, RML, flexiteste, sentar e
+     alcançar): linhas a partir dos grupos e das classificações. */
+  const testRows = new Map();
+  const all = [...(assessments || [])].sort((a, b) => a.dateValue - b.dateValue);
+  all.forEach((a) => {
+    (a.groups || []).forEach((g) => g.entries.forEach((e) => {
+      const key = `teste_${aNormKey(e.label)}`;
+      if (!testRows.has(key)) {
+        testRows.set(key, { key, label: e.label, unit: "", decimals: 1,
+          betterWhen: "up", byAssessment: new Map(), classifications: [] });
+      }
+    }));
+    (a.classifications || []).forEach((c) => {
+      if (/^(rml|flexiteste|sentar|forca)/.test(aNormKey(c.key))) {
+        const key = `teste_${aNormKey(c.key)}`;
+        if (!testRows.has(key)) {
+          testRows.set(key, { key, label: c.label, unit: "", decimals: 1,
+            betterWhen: "up", byAssessment: new Map(), classifications: [] });
+        }
+      }
+    });
+  });
+  if (testRows.size && all.length) {
+    /* Colunas dos testes seguem as datas corporais quando existem;
+       senão, as datas de todas as avaliações com teste. */
+    const testColumns = columns.length ? columns : all;
+    const rows = [...testRows.values()].map((def) => {
+      /* O teste pode morar numa avaliação separada na mesma data da
+         coluna corporal: casa pela data, não só pela identidade. */
+      const sameDate = (column) => all.filter((a) =>
+        a === column || (column.dateValue && a.dateValue === column.dateValue));
+      const values = testColumns.map((column) => {
+        for (const a of sameDate(column)) {
+          for (const g of a.groups || []) {
+            const entry = g.entries.find((e) => `teste_${aNormKey(e.label)}` === def.key);
+            if (entry) return aNum(entry.value);
+          }
+          const c = (a.classifications || []).find((x) =>
+            `teste_${aNormKey(x.key)}` === def.key);
+          if (c) return aNum(c.value);
+        }
+        return null;
+      });
+      const classifications = testColumns.map((column) => {
+        for (const a of sameDate(column)) {
+          const c = (a.classifications || []).find((x) =>
+            `teste_${aNormKey(x.key)}` === def.key);
+          if (c) return c;
+        }
+        return null;
+      });
+      const present = values.filter((v) => v !== null && v !== undefined);
+      return { ...def, values, classifications,
+        delta: present.length > 1 ? present[present.length - 1] - present[0] : null,
+        latestClassification: [...classifications].reverse().find(Boolean) || null,
+        columns: testColumns };
+    }).filter((r) => r.values.some((v) => v !== null && v !== undefined));
+    if (rows.length) blocks.push({ key: "testes", title: "Testes físicos", rows });
+  }
+  const references = [];
+  blocks.forEach((block) => block.rows.forEach((r) => {
+    const ref = r.latestClassification?.reference;
+    if (ref && !references.includes(ref)) references.push(ref);
+  }));
+  return { columns, blocks, references };
+}
+function aDeltaPresentation(delta, betterWhen) {
+  if (delta === null || delta === undefined) return { arrow: "", tone: "neutral" };
+  const arrow = delta > 0 ? "↑" : delta < 0 ? "↓" : "→";
+  let tone = "neutral";
+  if (betterWhen && delta !== 0) {
+    tone = (betterWhen === "down" ? delta < 0 : delta > 0) ? "good" : "attention";
+  }
+  return { arrow, tone };
+}
+function renderAnthropometrySheet(assessments, audience = "student", title = "") {
+  const sheet = buildAnthropometrySheet(assessments, audience);
+  if (!sheet.blocks.length) return "";
+  const heading = title || (audience === "admin"
+    ? "Antropometria completa" : "Antropometria");
+  const colCount = sheet.columns.length;
+  const refIndex = (ref) => sheet.references.indexOf(ref) + 1;
+  return `<section class="card assess-card assess-sheet-card" aria-label="${aEsc(heading)}">
+    <h2>${aEsc(heading)}</h2>
+    <p>Medidas nas linhas e datas nas colunas${colCount > 1
+      ? "; a variação compara a primeira com a mais recente" : ""}. No celular, arrasta a tabela para o lado: a coluna da medida fica fixa.</p>
+    <div class="table-wrap assess-sheet-wrap"><table class="assess-sheet">
+      <thead><tr><th class="assess-sheet-measure" scope="col">Medida</th>
+        ${sheet.columns.map((a) => `<th scope="col">${aEsc(a.dateLabel || a.label)}</th>`).join("")}
+        ${colCount > 1 ? `<th scope="col">Variação</th>` : ""}</tr></thead>
+      <tbody>${sheet.blocks.map((block) => `
+        <tr class="assess-sheet-block"><th colspan="${colCount + (colCount > 1 ? 2 : 1)}" scope="colgroup">${aEsc(block.title)}</th></tr>
+        ${block.rows.map((r) => {
+          const delta = aDeltaPresentation(r.delta, r.betterWhen);
+          const latestIdx = r.values.length - 1;
+          return `<tr><th class="assess-sheet-measure" scope="row">${aEsc(r.label)}${r.unit ? ` <span class="assess-sheet-unit">(${aEsc(r.unit)})</span>` : ""}</th>
+            ${r.values.map((v, i) => {
+              const c = i === latestIdx ? r.latestClassification : null;
+              const chip = c ? `<span class="assess-chip tone-${aClassificationScale(c).tone}">${aEsc(aClassificationChipText(c))}${c.reference ? `<sup>${refIndex(c.reference)}</sup>` : ""}</span>` : "";
+              return `<td>${aEsc(aFmt(v, r.decimals))}${chip}</td>`;
+            }).join("")}
+            ${colCount > 1 ? `<td class="assess-delta tone-${delta.tone}">${r.delta === null ? "—" :
+              `<span aria-hidden="true">${delta.arrow}</span> <strong>${aEsc(aFmtDelta(r.delta, r.unit, r.decimals))}</strong>`}</td>` : ""}
+          </tr>`;
+        }).join("")}`).join("")}
+      </tbody>
+    </table></div>
+    ${sheet.references.length ? `<div class="assess-footnotes">${sheet.references.map((ref, i) =>
+      `<p><sup>${i + 1}</sup> Referência: ${aEsc(ref)}</p>`).join("")}</div>` : ""}
+  </section>`;
+}
+
+/* Composição empilhada: massa magra + massa gorda por data. */
+function renderCompositionChart(assessments) {
+  const series = (assessments || [])
+    .filter((a) => a.leanMassKg !== null && a.fatMassKg !== null)
+    .sort((a, b) => a.dateValue - b.dateValue);
+  if (!series.length) {
+    return `<p class="assess-chart-empty">Ainda não há massa magra e massa gorda registradas juntas.</p>`;
+  }
+  const W = 340, H = 190, padL = 10, padR = 10, padT = 26, padB = 30;
+  const maxTotal = Math.max(...series.map((a) => a.leanMassKg + a.fatMassKg)) * 1.08;
+  const slot = (W - padL - padR) / series.length;
+  const barW = Math.min(56, slot * 0.58);
+  const y = (v) => padT + (H - padT - padB) * (1 - v / maxTotal);
+  const bars = series.map((a, i) => {
+    const cx = padL + slot * i + slot / 2;
+    const leanTop = y(a.leanMassKg), fatTop = y(a.leanMassKg + a.fatMassKg);
+    const base = H - padB;
+    return `<g>
+      <rect class="assess-bar-lean" x="${(cx - barW / 2).toFixed(1)}" y="${leanTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${(base - leanTop).toFixed(1)}"><title>${aEsc(a.dateLabel)}: massa magra ${aEsc(aFmtUnit(a.leanMassKg, "kg"))}</title></rect>
+      <rect class="assess-bar-fat" x="${(cx - barW / 2).toFixed(1)}" y="${fatTop.toFixed(1)}" width="${barW.toFixed(1)}" height="${(leanTop - fatTop).toFixed(1)}"><title>${aEsc(a.dateLabel)}: massa gorda ${aEsc(aFmtUnit(a.fatMassKg, "kg"))}</title></rect>
+      <text class="assess-chart-value" x="${cx.toFixed(1)}" y="${(fatTop - 7).toFixed(1)}" text-anchor="middle">${aEsc(aFmtUnit(a.leanMassKg + a.fatMassKg, "kg"))}</text>
+      <text class="assess-chart-date" x="${cx.toFixed(1)}" y="${H - 10}" text-anchor="middle">${aEsc(a.dateLabel)}</text>
+    </g>`;
+  }).join("");
+  const first = series[0], latest = series[series.length - 1];
+  return `<svg class="assess-chart assess-composition" viewBox="0 0 ${W} ${H}" role="img"
+      aria-label="Composição corporal empilhada: massa magra de ${aEsc(aFmtUnit(first.leanMassKg, "kg"))} para ${aEsc(aFmtUnit(latest.leanMassKg, "kg"))} e massa gorda de ${aEsc(aFmtUnit(first.fatMassKg, "kg"))} para ${aEsc(aFmtUnit(latest.fatMassKg, "kg"))}">
+    <line class="assess-chart-axis" x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}"></line>
+    ${bars}
+  </svg>
+  <p class="assess-chart-legend"><span class="assess-swatch lean"></span>Massa magra
+    <span class="assess-swatch fat"></span>Massa gorda</p>`;
+}
+function renderAssessCharts(assessments) {
+  const charts = [
+    { key: "weight", title: "Peso", html: renderAssessChart(assessments, "weight") },
+    { key: "body_fat", title: "% de gordura", html: renderAssessChart(assessments, "body_fat") },
+    { key: "composition", title: "Composição (massa magra × gorda)",
+      html: renderCompositionChart(assessments) },
+    { key: "waist", title: "Cintura", html: renderAssessChart(assessments, "waist") }
+  ].filter((c) => !c.html.includes("assess-chart-empty"));
+  if (!charts.length) return "";
+  return `<div class="assess-charts">${charts.map((c) =>
+    `<figure class="assess-chart-figure"><figcaption>${aEsc(c.title)}</figcaption>${c.html}</figure>`).join("")}</div>`;
+}
+
+/* Postura do aluno: SÓ resumo sucinto + fotos compartilhadas
+   rotuladas pelas 4 vistas. Nada técnico passa daqui. */
+function renderPosturePhotos(photos) {
+  if (!photos?.length) return "";
+  return `<div class="assess-photos">${photos.map((p) =>
+    `<figure><button type="button" class="assess-photo" data-action="zoom-gif" data-src="${aEsc(p.url)}" data-name="${aEsc(p.label)}" aria-label="Ampliar foto: ${aEsc(p.label)}"><img src="${aEsc(p.url)}" alt="Foto postural — ${aEsc(p.label)}" loading="lazy"></button><figcaption>${aEsc(p.label)}</figcaption></figure>`).join("")}</div>`;
+}
+function renderStudentPosture(assessments) {
+  const items = (assessments || [])
+    .filter((a) => a.studentSummary || (a.isPostural && a.photos.length))
+    .sort((a, b) => b.dateValue - a.dateValue);
+  if (!items.length) return "";
+  return `<section class="card assess-card" aria-label="Postura">
+    <h2>Postura</h2>
+    ${items.map((a) => `<article class="assess-posture">
+      ${a.dateLabel ? `<p class="assess-posture-date">${aEsc(a.dateLabel)}</p>` : ""}
+      ${a.studentSummary ? a.studentSummary.split(/\n+/).filter(Boolean)
+        .map((line) => `<p>${aEsc(line)}</p>`).join("")
+        : `<p>Fotos compartilhadas pelo Tiago.</p>`}
+      ${renderPosturePhotos(a.photos)}
+    </article>`).join("")}
+  </section>`;
+}
+
+function renderAssessmentDetail(a, audience = "student") {
+  const admin = audience === "admin";
   const numbers = [
     ["Peso", aFmtUnit(a.weightKg, "kg")],
     ["Altura", a.heightM === null ? "—" : `${aFmt(a.heightM, 2)} m`],
@@ -1492,7 +2059,8 @@ function renderAssessmentDetail(a) {
     ["Massa magra", aFmtUnit(a.leanMassKg, "kg")],
     ["Massa gorda", aFmtUnit(a.fatMassKg, "kg")],
     ["IMC", aFmt(a.bmi, 1)],
-    ["RCQ", aFmt(a.waistHipRatio, 2)]
+    ["RCQ", aFmt(a.waistHipRatio, 2)],
+    ["Cintura/altura", aFmt(a.waistHeightRatio, 2)]
   ].filter(([, v]) => v !== "—");
   const sections = [];
   if (numbers.length) {
@@ -1503,14 +2071,21 @@ function renderAssessmentDetail(a) {
   if (perimeters.length) {
     sections.push(`<div class="assess-detail-section"><h4>Perímetros</h4>${aKvList(perimeters)}</div>`);
   }
-  const skinfolds = aNumericEntries(a.skinfolds, "mm");
-  if (skinfolds.length) {
-    sections.push(`<div class="assess-detail-section"><h4>Dobras cutâneas</h4>${aKvList(skinfolds)}</div>`);
+  /* Dobras e fórmula: só painel. O aluno vê a planilha resumida. */
+  if (admin) {
+    const skinfolds = aNumericEntries(a.skinfolds, "mm");
+    if (skinfolds.length) {
+      sections.push(`<div class="assess-detail-section"><h4>Dobras cutâneas (só para você)</h4>${aKvList(skinfolds)}</div>`);
+    }
   }
   if (a.classifications.length) {
+    const refs = [...new Set(a.classifications.map((c) => c.reference).filter(Boolean))];
     sections.push(`<div class="assess-detail-section"><h4>Classificações</h4>
       <ul class="assess-classifications">${a.classifications.map((c) =>
-        `<li><strong>${aEsc(c.label)}:</strong> ${aEsc(c.value)}${c.reference ? ` <span class="assess-reference">(referência: ${aEsc(c.reference)})</span>` : ""}</li>`).join("")}</ul></div>`);
+        `<li><strong>${aEsc(c.label)}:</strong> ${aEsc(c.value)}
+          <span class="assess-chip tone-${aClassificationScale(c).tone}">${aEsc(aClassificationChipText(c))}${c.reference ? `<sup>${refs.indexOf(c.reference) + 1}</sup>` : ""}</span></li>`).join("")}</ul>
+      ${refs.length ? `<div class="assess-footnotes">${refs.map((r, i) =>
+        `<p><sup>${i + 1}</sup> Referência: ${aEsc(r)}</p>`).join("")}</div>` : ""}</div>`);
   }
   a.groups.forEach((g) => {
     sections.push(`<div class="assess-detail-section"><h4>${aEsc(g.title)}</h4>${aKvList(g.entries)}</div>`);
@@ -1518,27 +2093,56 @@ function renderAssessmentDetail(a) {
   a.extra.forEach((g) => {
     sections.push(`<div class="assess-detail-section"><h4>${aEsc(g.title)}</h4>${aKvList(g.entries)}</div>`);
   });
+  if (admin) {
+    if (a.studentSummary) {
+      sections.push(`<div class="assess-detail-section assess-student-summary">
+        <h4>Resumo que o aluno vê</h4>
+        ${a.studentSummary.split(/\n+/).filter(Boolean).map((line) => `<p>${aEsc(line)}</p>`).join("")}</div>`);
+    }
+    const technical = [...(a.posturalTechnical || [])];
+    (a.technicalExtra || []).forEach((g) => g.entries.forEach((e) =>
+      technical.push({ label: `${g.title} — ${e.label}`, value: e.value })));
+    if (a.isPostural && a.conclusion &&
+        !technical.some((t) => t.value === a.conclusion)) {
+      technical.push({ label: "Conclusão técnica", value: a.conclusion });
+    }
+    if (a.notes && !technical.some((t) => t.value === a.notes)) {
+      technical.push({ label: "Observações (notes)", value: a.notes });
+    }
+    if (technical.length) {
+      sections.push(`<div class="assess-detail-section assess-technical">
+        <h4>Dados técnicos — só para você</h4>
+        <p class="small muted">Desvios, corretivos, métricas, conclusão técnica e observações não aparecem para o aluno.</p>
+        ${aKvList(technical)}</div>`);
+    }
+  } else if (a.studentSummary) {
+    sections.push(`<div class="assess-detail-section"><h4>Postura — resumo</h4>
+      ${a.studentSummary.split(/\n+/).filter(Boolean).map((line) => `<p>${aEsc(line)}</p>`).join("")}</div>`);
+  }
   if (a.photos.length) {
     sections.push(`<div class="assess-detail-section"><h4>Fotos compartilhadas</h4>
-      <div class="assess-photos">${a.photos.map((p) =>
-        `<figure><button type="button" class="assess-photo" data-action="zoom-gif" data-src="${aEsc(p.url)}" data-name="${aEsc(p.label)}" aria-label="Ampliar: ${aEsc(p.label)}"><img src="${aEsc(p.url)}" alt="${aEsc(p.label)}" loading="lazy"></button><figcaption>${aEsc(p.label)}</figcaption></figure>`).join("")}</div></div>`);
+      ${renderPosturePhotos(a.photos)}</div>`);
   }
-  if (a.conclusion) {
+  /* Conclusão corporal aprovada pode ir ao aluno; conclusão postural
+     é técnica e fica só no painel. Notes nunca vão ao aluno. */
+  if (a.conclusion && (admin ? !a.isPostural : !a.isPostural)) {
     sections.push(`<div class="assess-detail-section"><h4>Conclusão</h4><p>${aEsc(a.conclusion)}</p></div>`);
   }
-  if (a.notes) {
-    sections.push(`<div class="assess-detail-section"><h4>Observações</h4><p>${aEsc(a.notes)}</p></div>`);
-  }
   if (!sections.length) {
-    sections.push(`<p>Os detalhes desta avaliação ainda não foram registrados aqui. Fala com o Tiago.</p>`);
+    sections.push(admin
+      ? `<p>Sem detalhes registrados nesta avaliação.</p>`
+      : `<p>Os detalhes desta avaliação ainda não foram registrados aqui. Fala com o Tiago.</p>`);
   }
   return sections.join("");
 }
 
-function renderAssessmentHistory(assessments) {
+function renderAssessmentHistory(assessments, audience = "student") {
+  const admin = audience === "admin";
   return `<section class="card assess-card" aria-label="Histórico de avaliações">
     <h2>Histórico de avaliações</h2>
-    <p>Todas as tuas avaliações, da mais recente para a mais antiga. Toca numa avaliação para ver os detalhes dela.</p>
+    <p>${admin
+      ? "Todas as avaliações, da mais recente para a mais antiga, com a visão completa do painel."
+      : "Todas as tuas avaliações, da mais recente para a mais antiga. Toca numa avaliação para ver os detalhes dela."}</p>
     <div class="assess-history">
     ${assessments.map((a, i) => {
       const chips = [
@@ -1550,23 +2154,24 @@ function renderAssessmentHistory(assessments) {
           <span class="assess-item-main"><strong>${aEsc(a.dateLabel || "Sem data")}</strong><span>${aEsc(a.label)}</span></span>
           ${chips.length ? `<span class="assess-item-chips">${chips.map((c) => `<span class="badge">${aEsc(c)}</span>`).join("")}</span>` : ""}
         </summary>
-        <div class="assess-detail">${renderAssessmentDetail(a)}</div>
+        <div class="assess-detail">${renderAssessmentDetail(a, audience)}</div>
       </details>`;
     }).join("")}
     </div>
   </section>`;
 }
 
-function renderAssessmentReports(reports) {
+function renderAssessmentReports(reports, opts = {}) {
   if (!reports.length) return "";
   const rowsFor = (selected) => {
     const rows = [
       { label: "Peso", unit: "kg", decimals: 1, get: (a) => a.weightKg },
-      { label: "% de gordura", unit: "%", decimals: 1, get: (a) => a.bodyFatPct },
-      { label: "Massa magra", unit: "kg", decimals: 1, get: (a) => a.leanMassKg },
-      { label: "Massa gorda", unit: "kg", decimals: 1, get: (a) => a.fatMassKg },
+      { label: "% de gordura", unit: "%", decimals: 1, get: (a) => a.bodyFatPct, betterWhen: "down" },
+      { label: "Massa magra", unit: "kg", decimals: 1, get: (a) => a.leanMassKg, betterWhen: "up" },
+      { label: "Massa gorda", unit: "kg", decimals: 1, get: (a) => a.fatMassKg, betterWhen: "down" },
       { label: "IMC", unit: "", decimals: 1, get: (a) => a.bmi },
-      { label: "RCQ", unit: "", decimals: 2, get: (a) => a.waistHipRatio }
+      { label: "RCQ", unit: "", decimals: 2, get: (a) => a.waistHipRatio, betterWhen: "down" },
+      { label: "Cintura/altura", unit: "", decimals: 2, get: (a) => a.waistHeightRatio, betterWhen: "down" }
     ];
     const perimeterKeys = [];
     selected.forEach((a) => Object.keys(a.perimeters).forEach((k) => {
@@ -1578,6 +2183,7 @@ function renderAssessmentReports(reports) {
       (order.indexOf(b) < 0 ? 99 : order.indexOf(b)) || a.localeCompare(b));
     perimeterKeys.forEach((k) => rows.push({
       label: aLabel(k), unit: "cm", decimals: 1,
+      betterWhen: ["cintura", "abdomen"].includes(k) ? "down" : null,
       get: (a) => a.perimeters[k]?.value ?? null
     }));
     return rows
@@ -1598,23 +2204,33 @@ function renderAssessmentReports(reports) {
             const first = row.values[0], last = row.values[row.values.length - 1];
             const delta = selected.length > 1 && first !== null && first !== undefined &&
               last !== null && last !== undefined ? last - first : null;
+            const presentation = aDeltaPresentation(delta, row.betterWhen);
             return `<tr><td>${aEsc(row.label)}</td>${row.values.map((v) =>
-              `<td>${aEsc(aFmtUnit(v, row.unit, row.decimals))}</td>`).join("")}${selected.length > 1 ? `<td><strong>${aEsc(aFmtDelta(delta, row.unit, row.decimals))}</strong></td>` : ""}</tr>`;
+              `<td>${aEsc(aFmtUnit(v, row.unit, row.decimals))}</td>`).join("")}${selected.length > 1 ? `<td class="assess-delta tone-${presentation.tone}">${delta === null ? "—" : `<span aria-hidden="true">${presentation.arrow}</span> <strong>${aEsc(aFmtDelta(delta, row.unit, row.decimals))}</strong>`}</td>` : ""}</tr>`;
           }).join("")}</tbody>
         </table></div>` : "";
+      const posture = renderStudentPosture(selected);
       return `<article class="assess-report">
         <h3>${aEsc(report.title)}</h3>
         ${report.period ? `<p class="assess-report-period">${aEsc(report.period)}</p>` : ""}
         ${report.summary ? `<p>${aEsc(report.summary)}</p>` : ""}
         ${table}
+        ${posture}
         ${report.nextSteps.length ? `<h4>Próximos passos</h4>
           <ul class="assess-next-steps">${report.nextSteps.map((s) => `<li>${aEsc(s)}</li>`).join("")}</ul>` : ""}
+        <div class="assess-report-actions">
+          <button type="button" class="btn red small" data-action="generate-report-pdf"
+            data-report-id="${aEsc(report.id)}" data-source="${aEsc(opts.source || "student")}">Gerar PDF do relatório</button>
+          <button type="button" class="btn ghost small" data-action="share-report"
+            data-report-id="${aEsc(report.id)}" data-source="${aEsc(opts.source || "student")}">Compartilhar</button>
+        </div>
+        <p class="small muted">O PDF traz só a versão do aluno. Na tela de impressão, escolhe “Salvar como PDF”.</p>
       </article>`;
     }).join("")}
   </section>`;
 }
 
-function renderAssessmentsHtml(data, metricKey = "weight") {
+function renderAssessmentsHtml(data, metricKey = "weight", opts = {}) {
   const assessments = data?.assessments || [];
   const reports = data?.reports || [];
   const disclaimer = `<p class="assess-disclaimer">${aEsc(ASSESS_DISCLAIMER)}</p>`;
@@ -1625,33 +2241,142 @@ function renderAssessmentsHtml(data, metricKey = "weight") {
     </section>${disclaimer}`;
   }
   const evolution = assessmentEvolution(assessments);
-  const availableMetrics = ASSESS_METRICS.filter((m) =>
-    assessmentMetricSeries(assessments, m.key).length);
-  const activeMetric = availableMetrics.some((m) => m.key === metricKey)
-    ? metricKey : availableMetrics[0]?.key;
+  const betterWhen = { weight: null, body_fat: "down", lean_mass: "up", fat_mass: "down" };
   const evolutionHtml = evolution.length ? `<section class="card assess-card" aria-label="Tua evolução">
       <h2>Tua evolução</h2>
       <div class="assess-evolution">
-        ${evolution.map((card) => `<article class="assess-evolution-card">
+        ${evolution.map((card) => {
+          const presentation = aDeltaPresentation(card.delta, betterWhen[card.key]);
+          return `<article class="assess-evolution-card">
           <span class="assess-evolution-label">${aEsc(card.label)}</span>
           <strong>${aEsc(aFmtUnit(card.latest, card.unit, card.decimals))}</strong>
-          <span class="assess-evolution-delta">${card.delta === null
+          <span class="assess-evolution-delta tone-${presentation.tone}">${card.delta === null
             ? "primeira avaliação registrada"
-            : `${aEsc(aFmtDelta(card.delta, card.unit, card.decimals))} desde ${aEsc(card.firstDateLabel)}`}</span>
+            : `<span aria-hidden="true">${presentation.arrow}</span> ${aEsc(aFmtDelta(card.delta, card.unit, card.decimals))} desde ${aEsc(card.firstDateLabel)}`}</span>
           <span class="assess-evolution-date">última em ${aEsc(card.latestDateLabel)}</span>
-        </article>`).join("")}
+        </article>`;
+        }).join("")}
       </div>
-      ${activeMetric ? `<div class="tabs assess-metric-tabs" role="tablist" aria-label="Métrica do gráfico">
-          ${availableMetrics.map((m) => `<button type="button" class="tab ${m.key === activeMetric ? "active" : ""}"
-            data-action="set-assessment-metric" data-metric="${aEsc(m.key)}"
-            aria-pressed="${m.key === activeMetric}">${aEsc(m.label)}</button>`).join("")}
-        </div>
-        ${renderAssessChart(assessments, activeMetric)}` : ""}
+      ${renderAssessCharts(assessments)}
     </section>` : "";
   return `${evolutionHtml}
-  ${renderAssessmentReports(reports)}
-  ${assessments.length ? renderAssessmentHistory(assessments) : ""}
+  ${renderAnthropometrySheet(assessments, "student")}
+  ${renderClassificationRulers(assessments)}
+  ${renderStudentPosture(assessments)}
+  ${renderAssessmentReports(reports, { source: "student", studentName: opts.studentName })}
+  ${assessments.length ? renderAssessmentHistory(assessments, "student") : ""}
   ${disclaimer}`;
+}
+
+/* PDF do relatório do aluno sem biblioteca externa: documento HTML
+   A4 limpo, com marca TE, aberto para imprimir/salvar como PDF e
+   compartilhar pela tela do navegador. Conteúdo = versão do aluno
+   apenas (planilha resumida, sem dobras/fórmula, postura só com o
+   resumo sucinto e fotos compartilhadas). */
+function studentReportShareText(report, studentName = "") {
+  const lines = [
+    `Relatório de avaliação${studentName ? ` — ${studentName}` : ""}`,
+    report?.title || "Relatório do Tiago",
+    report?.period || "",
+    report?.summary || "",
+    ...(report?.nextSteps?.length
+      ? ["Próximos passos:", ...report.nextSteps.map((s) => `- ${s}`)] : []),
+    "Tiago Echer Personal Trainer"
+  ];
+  return lines.filter(Boolean).join("\n");
+}
+function buildStudentReportPdfHtml(report, opts = {}) {
+  const selected = report?.assessments || [];
+  const studentName = String(opts.studentName || "").trim();
+  const generatedLabel = String(opts.generatedLabel || "").trim();
+  const sheet = renderAnthropometrySheet(selected, "student", "Antropometria");
+  const charts = renderAssessCharts(selected);
+  const rulers = renderClassificationRulers(selected);
+  const posture = renderStudentPosture(selected);
+  const autoPrint = opts.autoPrint
+    ? `<script>window.addEventListener("load",function(){setTimeout(function(){window.print();},400);});<\/script>`
+    : "";
+  return `<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${aEsc(report?.title || "Relatório de avaliação")} — Tiago Echer Personal Trainer</title>
+<style>
+@page{size:A4;margin:14mm 12mm}
+*{box-sizing:border-box}
+body{margin:0;font-family:Arial,Helvetica,sans-serif;color:#1c1c1c;background:#fff;font-size:11pt;line-height:1.45}
+.te-head{display:flex;align-items:center;gap:12px;border-bottom:4px solid #c8102e;padding-bottom:10px;margin-bottom:16px}
+.te-logo{width:54px;height:54px;border-radius:12px;background:#171717;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:900;font-size:20pt;letter-spacing:.04em}
+.te-brand strong{display:block;font-size:14pt;letter-spacing:.06em}
+.te-brand span{color:#c8102e;font-size:8.5pt;font-weight:800;letter-spacing:.24em}
+.te-head .te-meta{margin-left:auto;text-align:right;color:#555;font-size:9.5pt}
+h1{font-size:17pt;margin:0 0 4px}h2{font-size:13pt;margin:20px 0 8px;border-bottom:1px solid #ddd;padding-bottom:4px}
+h3{font-size:11.5pt;margin:14px 0 6px}h4{margin:12px 0 6px}
+p{margin:6px 0;text-align:justify}
+.card{border:0;box-shadow:none;margin:0;padding:0;background:#fff}
+.assess-report-period{color:#c8102e;font-weight:800;text-align:left}
+.table-wrap{overflow:visible;border:1px solid #ccc;border-radius:8px}
+table{width:100%;border-collapse:collapse;font-size:9.5pt}
+th,td{padding:6px;border-bottom:1px solid #e2e2e2;text-align:center;vertical-align:top}
+th{background:#f2f2f2;text-align:center}
+td:first-child,th:first-child,.assess-sheet-measure{text-align:left}
+.assess-sheet-block th{background:#171717;color:#fff;text-align:left;letter-spacing:.04em}
+.assess-sheet-unit{color:#666;font-weight:400}
+.assess-chip{display:inline-block;margin-left:5px;padding:1px 7px;border-radius:999px;border:1px solid #bbb;font-size:8pt;font-weight:800;white-space:nowrap}
+.assess-chip.tone-good{border-color:#0b8043;color:#0b5c30;background:#e7f4ec}
+.assess-chip.tone-attention{border-color:#c98a00;color:#7a5200;background:#fff4d6}
+.assess-chip.tone-bad{border-color:#c8102e;color:#8f0b21;background:#fdecec}
+.assess-delta.tone-good{color:#0b5c30}.assess-delta.tone-attention{color:#8f0b21}
+.assess-footnotes p{font-size:8.5pt;color:#555;text-align:left;margin:3px 0}
+.assess-charts{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.assess-chart-figure{margin:0;break-inside:avoid}
+.assess-chart-figure figcaption{font-weight:800;margin-bottom:5px}
+.assess-chart{width:100%;height:auto;background:#fff;border:1px solid #ddd;border-radius:8px}
+.assess-chart-line{fill:none;stroke:#c8102e;stroke-width:2.5;stroke-linejoin:round;stroke-linecap:round}
+.assess-chart-dot{fill:#c8102e;stroke:#fff;stroke-width:1.5}
+.assess-chart-axis{stroke:#bbb;stroke-width:1}
+.assess-chart-value{fill:#1c1c1c;font-size:11px;font-weight:800}
+.assess-chart-date{fill:#666;font-size:10px;font-weight:700}
+.assess-bar-lean{fill:#0b8043}.assess-bar-fat{fill:#e5484d}
+.assess-chart-legend{font-size:9pt;color:#444;text-align:left}
+.assess-swatch{display:inline-block;width:11px;height:11px;border-radius:3px;margin:0 4px 0 10px;vertical-align:-1px}
+.assess-swatch:first-child{margin-left:0}.assess-swatch.lean{background:#0b8043}.assess-swatch.fat{background:#e5484d}
+.assess-ruler-row{margin:12px 0;break-inside:avoid}
+.assess-ruler-head{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.assess-ruler{position:relative;display:flex;height:14px;border-radius:999px;overflow:visible;margin-top:7px}
+.assess-ruler-seg{flex:1}.seg-low{background:#f3d38a;border-radius:999px 0 0 999px}
+.seg-normal{background:#9fd3ae}.seg-high{background:#f2a3ab;border-radius:0 999px 999px 0}
+.assess-ruler-marker{position:absolute;top:50%;width:16px;height:16px;border-radius:50%;background:#171717;border:3px solid #fff;box-shadow:0 0 0 1px #999;transform:translate(-50%,-50%)}
+.assess-ruler-labels{display:flex;justify-content:space-between;color:#666;font-size:8.5pt;font-weight:700;margin-top:3px}
+.assess-photos{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+.assess-photos figure{margin:0;text-align:center}
+.assess-photo{display:block;width:100%;padding:0;border:1px solid #ddd;border-radius:8px;background:#fff;overflow:hidden}
+.assess-photo img{width:100%;aspect-ratio:3/4;object-fit:cover;display:block}
+.assess-photos figcaption{color:#444;font-size:9pt;font-weight:700;margin-top:4px}
+.assess-posture-date{color:#c8102e;font-weight:800;text-align:left}
+.assess-next-steps{margin:6px 0;padding-left:20px}
+.te-foot{margin-top:24px;border-top:2px solid #171717;padding-top:8px;color:#555;font-size:8.5pt}
+@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}.assess-sheet-card,.assess-card{break-inside:auto}tr{break-inside:avoid}}
+</style></head><body>
+<header class="te-head"><div class="te-logo" aria-hidden="true">TE</div>
+  <div class="te-brand"><strong>TIAGO ECHER</strong><span>PERSONAL TRAINER</span></div>
+  <div class="te-meta">${studentName ? `<div><strong>${aEsc(studentName)}</strong></div>` : ""}
+  ${generatedLabel ? `<div>${aEsc(generatedLabel)}</div>` : ""}</div>
+</header>
+<main>
+  <h1>${aEsc(report?.title || "Relatório de avaliação")}</h1>
+  ${report?.period ? `<p class="assess-report-period">${aEsc(report.period)}</p>` : ""}
+  ${report?.summary ? `<p>${aEsc(report.summary)}</p>` : ""}
+  ${charts ? `<h2>Evolução</h2>${charts}` : ""}
+  ${sheet}
+  ${rulers}
+  ${posture}
+  ${report?.nextSteps?.length ? `<h2>Próximos passos</h2>
+    <ul class="assess-next-steps">${report.nextSteps.map((s) => `<li>${aEsc(s)}</li>`).join("")}</ul>` : ""}
+</main>
+<footer class="te-foot"><p>${aEsc(ASSESS_DISCLAIMER)}</p>
+<p>Relatório gerado no portal Treino TE — Tiago Echer Personal Trainer, Caxias do Sul.</p></footer>
+${autoPrint}
+</body></html>`;
 }
 /* ASSESSMENTS-END */
 
@@ -1687,7 +2412,8 @@ function renderAssessmentsTab() {
       <button class="btn red small" data-action="retry-assessments">Tentar de novo</button>
     </section>`;
   }
-  return renderAssessmentsHtml(a.data, state.assessmentMetric);
+  return renderAssessmentsHtml(a.data, state.assessmentMetric,
+    {studentName: state.portal?.student?.name || ""});
 }
 
 /* Avaliações só são buscadas ao abrir a aba (lazy): login e treino não
@@ -1734,12 +2460,12 @@ function demoAssessmentsPayload(code) {
       perimetros: perimeters,
       dobras_cutaneas: dobras,
       classificacoes: [
-        {label: "IMC", value: bmi >= 25 ? "Sobrepeso" : "Peso adequado",
-         reference: "OMS: 18,5 a 24,9 adequado; 25 a 29,9 sobrepeso"},
-        {label: "% de gordura", value: body_fat_pct > 22 ? "Acima do ideal" : "Bom",
-         reference: "Faixa de referência para homens adultos (exemplo da demonstração)"},
-        {label: "RCQ", value: waist_hip_ratio > 0.9 ? "Atenção" : "Adequado",
-         reference: "OMS: até 0,90 para homens"}
+        {key: "imc", label: "IMC", value: `${String(bmi).replace(".", ",")} — ${bmi >= 25 ? "sobrepeso" : "peso adequado"}`},
+        {key: "bodyFat", label: "% de gordura", value: `${String(body_fat_pct).replace(".", ",")}% — ${body_fat_pct > 22 ? "acima do ideal" : "bom"}`},
+        {key: "rcq", label: "RCQ", value: `${String(waist_hip_ratio).replace(".", ",")} — ${waist_hip_ratio > 0.9 ? "risco moderado" : "adequado"}`},
+        {key: "cintura", label: "Cintura", value: `${perimeters.cintura} cm — ${perimeters.cintura >= 94 ? "atenção" : "adequado"}`},
+        {key: "cinturaAltura", label: "Cintura/altura",
+         value: `${(perimeters.cintura / 178).toFixed(2).replace(".", ",")} — ${perimeters.cintura / 178 >= 0.5 ? "atenção" : "adequado"}`}
       ]
     },
     conclusion,
@@ -1776,10 +2502,16 @@ function demoAssessmentsPayload(code) {
       },
       {
         id: "demo-postural-1", type: "postural", assessed_on: "2026-12-14",
-        data: {postural: {ombros: "Leve protusão", quadril: "Sem desnível aparente"}},
-        photos: [{url: "assets/logo-te-simbolo.png",
-          label: "Exemplo de foto compartilhada (demonstração)"}],
-        notes: "Na avaliação real, aqui entram as fotos posturais compartilhadas pelo Tiago."
+        data: {postural: {
+          studentSummary: "Postura em evolução: ombros e quadril mais alinhados. Segue o trabalho de mobilidade e fortalecimento do plano.",
+          desvios: "Leve protusão de ombros (dado técnico da demonstração)",
+          corretivos: "Remada e mobilidade torácica (só para o Tiago)",
+          metricas: {ombro_direito_graus: 12}
+        }},
+        photos: ["frente", "costas", "direita", "esquerda"].map((view) => ({
+          url: "assets/logo-te-simbolo.png", view, shared: true})),
+        conclusion: "Conclusão técnica da demonstração — o aluno não vê.",
+        notes: "Observação técnica da demonstração — o aluno não vê."
       },
       {
         id: "demo-flex-1", type: "flexibilidade", assessed_on: "2026-12-14",
@@ -3004,6 +3736,23 @@ function renderAnamneseTab(entry) {
   </div>`;
 }
 
+/* Relatório do painel no formato da versão do aluno (prévia/PDF):
+   avaliações escolhidas por gest_id, em ordem cronológica. */
+function adminReportObject(report, rows, normalized) {
+  const byGest = new Map(rows.map((r, i) => [String(r.gest_id), normalized[i]]));
+  const selected = (report.assessment_gest_ids || [])
+    .map((id) => byGest.get(String(id))).filter(Boolean)
+    .sort((a, b) => a.dateValue - b.dateValue);
+  return {
+    id: String(report.id),
+    title: report.title || "Relatório sem título",
+    period: report.period_label || "",
+    summary: report.summary || report.resumo || "",
+    nextSteps: String(report.next_steps || "").split(/\n+/).map((x) => x.trim()).filter(Boolean),
+    assessments: selected
+  };
+}
+
 function renderAdminAssessmentsTab(entry) {
   const d = state.adminData;
   const rows = entryRows(entry, d.assessments)
@@ -3014,10 +3763,6 @@ function renderAdminAssessmentsTab(entry) {
   const normalized = rows.map((r, i) =>
     normalizeAssessment({...r, waist_hip_ratio: r.whr ?? r.waist_hip_ratio}, i));
   const evolution = assessmentEvolution(normalized);
-  const availableMetrics = ASSESS_METRICS.filter((m) =>
-    assessmentMetricSeries(normalized, m.key).length);
-  const activeMetric = availableMetrics.some((m) => m.key === state.assessmentMetric)
-    ? state.assessmentMetric : availableMetrics[0]?.key;
   const canCreateReport = Boolean(entry.studentId && entry.gestId !== null &&
     entry.gestId !== undefined);
   const reportEditor = (report) => {
@@ -3052,25 +3797,44 @@ function renderAdminAssessmentsTab(entry) {
       </div>
       <p class="small muted">Só relatório aprovado aparece na aba Avaliações do aluno.
       Aprovar/desaprovar já salva o que estiver editado acima.</p>
+      <details class="assess-item assess-preview">
+        <summary><span class="assess-item-main"><strong>Prévia do aluno</strong>
+          <span>${report.approved ? "Versão aprovada que o aluno vê" : "Rascunho: o aluno ainda não vê"}</span></span></summary>
+        <div class="assess-detail">
+          ${renderAssessmentReports([adminReportObject(report, rows, normalized)],
+            {source: "admin", studentName: entry.name})}
+        </div>
+      </details>
     </article>`;
   };
+  const posturalAssessments = normalized.filter((a) =>
+    a.isPostural || a.studentSummary || a.posturalTechnical.length);
   return `
   ${evolution.length ? `<section aria-label="Evolução do aluno">
     <h3>Evolução</h3>
-    <div class="assess-evolution">${evolution.map((card) =>
-      `<article class="assess-evolution-card">
+    <div class="assess-evolution">${evolution.map((card) => {
+      const presentation = aDeltaPresentation(card.delta,
+        {body_fat: "down", lean_mass: "up", fat_mass: "down"}[card.key]);
+      return `<article class="assess-evolution-card">
         <span class="assess-evolution-label">${esc(card.label)}</span>
         <strong>${esc(aFmtUnit(card.latest, card.unit, card.decimals))}</strong>
-        <span class="assess-evolution-delta">${card.delta === null
+        <span class="assess-evolution-delta tone-${presentation.tone}">${card.delta === null
           ? "primeira avaliação registrada"
-          : `${esc(aFmtDelta(card.delta, card.unit, card.decimals))} desde ${esc(card.firstDateLabel)}`}</span>
+          : `${presentation.arrow} ${esc(aFmtDelta(card.delta, card.unit, card.decimals))} desde ${esc(card.firstDateLabel)}`}</span>
         <span class="assess-evolution-date">última em ${esc(card.latestDateLabel)}</span>
-      </article>`).join("")}</div>
-    ${activeMetric ? `<div class="tabs assess-metric-tabs" role="tablist" aria-label="Métrica do gráfico">
-      ${availableMetrics.map((m) => `<button type="button" class="tab ${m.key === activeMetric ? "active" : ""}"
-        data-action="set-assessment-metric" data-metric="${esc(m.key)}"
-        aria-pressed="${m.key === activeMetric}">${esc(m.label)}</button>`).join("")}
-      </div>${renderAssessChart(normalized, activeMetric)}` : ""}
+      </article>`;
+    }).join("")}</div>
+    ${renderAssessCharts(normalized)}
+  </section>` : ""}
+  ${renderAnthropometrySheet(normalized, "admin")}
+  ${renderClassificationRulers(normalized)}
+  ${posturalAssessments.length ? `<section aria-label="Postural completa">
+    <h3>Postural — visão completa</h3>
+    <p class="small muted">Resumo do aluno separado dos dados técnicos (só para você) e das fotos das 4 vistas.</p>
+    ${posturalAssessments.map((a) => `<article class="assess-report">
+      <h4>${esc(a.dateLabel || "Sem data")} — ${esc(a.label)}</h4>
+      ${renderAssessmentDetail(a, "admin")}
+    </article>`).join("")}
   </section>` : ""}
   <section aria-label="Relatórios do aluno">
     <div class="row spread"><h3>Relatórios</h3>
@@ -3095,7 +3859,7 @@ function renderAdminAssessmentsTab(entry) {
           <strong>${esc(a.dateLabel || "Sem data")}</strong><span>${esc(a.label)}</span></span>
           ${chips.length ? `<span class="assess-item-chips">${chips.map((c) =>
             `<span class="badge">${esc(c)}</span>`).join("")}</span>` : ""}</summary>
-        <div class="assess-detail">${renderAssessmentDetail(a)}
+        <div class="assess-detail">${renderAssessmentDetail(a, "admin")}
           <div class="switch-row">${switchHtml("toggle-assessment-shared",
             r.shared !== false, "Aparece para o aluno", `data-id="${esc(r.id)}"`)}
           </div>
@@ -3107,7 +3871,7 @@ function renderAdminAssessmentsTab(entry) {
   ${photos.length ? `<section aria-label="Fotos posturais">
     <h3>Fotos posturais (privadas)</h3>
     ${photos.map((p) => `<div class="photo-row">
-      <span>${esc(p.caption || p.kind || "Foto postural")}</span>
+      <span>${esc(aPostureView(p.kind || p.caption)?.label || p.caption || p.kind || "Foto postural")}</span>
       ${switchHtml("toggle-photo-shared", Boolean(p.shared_with_student),
         "Compartilhar com o aluno", `data-id="${esc(p.id)}"`)}
     </div>`).join("")}
@@ -4617,6 +5381,69 @@ async function exportChanges() {
 
 /* ---------- Eventos ---------- */
 document.addEventListener("pointerdown", unlockAudio);
+/* PDF/compartilhar do relatório: sempre a versão do aluno, mesmo
+   gerando pelo painel. Sem biblioteca externa: documento A4 limpo
+   aberto para imprimir/salvar como PDF; compartilhar usa a folha
+   nativa quando o aparelho oferece. */
+function findReportForPdf(reportId, source) {
+  if (source === "admin") {
+    const entry = currentAdminEntry();
+    if (!entry || !state.adminData) return null;
+    const rows = entryRows(entry, state.adminData.assessments)
+      .sort((a, b) => String(b.assessed_on).localeCompare(String(a.assessed_on)));
+    const normalized = rows.map((r, i) =>
+      normalizeAssessment({...r, waist_hip_ratio: r.whr ?? r.waist_hip_ratio}, i));
+    const report = entryRows(entry, state.adminData.assessmentReports)
+      .find((r) => String(r.id) === String(reportId));
+    return report ? { report: adminReportObject(report, rows, normalized),
+      studentName: entry.name } : null;
+  }
+  const report = (state.assessments.data?.reports || [])
+    .find((r) => String(r.id) === String(reportId));
+  return report ? { report, studentName: state.portal?.student?.name || "" } : null;
+}
+async function generateReportPdf(reportId, source) {
+  const found = findReportForPdf(reportId, source);
+  if (!found) return toast("Relatório não encontrado. Atualiza a página e tenta de novo.");
+  const html = buildStudentReportPdfHtml(found.report, {
+    studentName: found.studentName, autoPrint: true,
+    generatedLabel: `Gerado em ${new Date().toLocaleDateString("pt-BR")}`});
+  const url = URL.createObjectURL(new Blob([html], {type: "text/html;charset=utf-8"}));
+  const win = window.open(url, "_blank");
+  if (win) {
+    toast("Abri o relatório: na tela de impressão, escolhe “Salvar como PDF” ou compartilhar.");
+    setTimeout(() => URL.revokeObjectURL(url), 120000);
+    return;
+  }
+  /* Popup bloqueado (PWA): imprime por iframe oculto na própria tela. */
+  const frame = document.createElement("iframe");
+  frame.style.cssText = "position:fixed;inset:0;width:100%;height:100%;border:0;z-index:200;background:#fff";
+  frame.title = "Relatório do aluno para salvar em PDF";
+  frame.srcdoc = html;
+  document.body.appendChild(frame);
+  toast("Na tela de impressão, escolhe “Salvar como PDF”.");
+  setTimeout(() => { frame.remove(); URL.revokeObjectURL(url); }, 120000);
+}
+async function shareReport(reportId, source) {
+  const found = findReportForPdf(reportId, source);
+  if (!found) return toast("Relatório não encontrado. Atualiza a página e tenta de novo.");
+  const text = studentReportShareText(found.report, found.studentName);
+  if (navigator.share) {
+    try {
+      await navigator.share({title: found.report.title || "Relatório de avaliação", text});
+      return;
+    } catch (error) {
+      if (error?.name === "AbortError") return;
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(text);
+    toast("Resumo do relatório copiado. Para o arquivo, usa “Gerar PDF do relatório”.");
+  } catch (_) {
+    toast("Compartilhar não está disponível neste aparelho. Usa “Gerar PDF do relatório”.");
+  }
+}
+
 // Sair para o YouTube (ou fechar a página) não apaga o progresso:
 // a sessão atual é persistida e restaurada ao voltar.
 window.addEventListener("pagehide", () => { try { saveCurrentSession(); } catch (_) {} });
@@ -4653,6 +5480,12 @@ document.addEventListener("click", async (event) => {
       render();
     }
     else if (action === "retry-assessments") await loadAssessments(true);
+    else if (action === "generate-report-pdf") {
+      await generateReportPdf(el.dataset.reportId, el.dataset.source);
+    }
+    else if (action === "share-report") {
+      await shareReport(el.dataset.reportId, el.dataset.source);
+    }
     else if (action === "select-workout") {
       if (state.session && state.session.workoutId !== el.dataset.id) {
         toast("Finalize ou descarte a sessão atual antes de trocar de treino.");

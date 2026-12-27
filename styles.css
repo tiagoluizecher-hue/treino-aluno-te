@@ -508,3 +508,61 @@ html.student-page .assess-disclaimer{color:var(--faint);font-size:.78rem;text-al
 .fin-report-row.head{background:#262626;color:var(--faint);font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.04em;cursor:default}
 .fin-report-row.selected{background:rgba(229,72,77,.14)}
 @media(max-width:480px){.fin-report-row{font-size:.78rem;padding:8px}}
+
+/* Avaliações 20261227: planilha antropométrica, chips, régua
+   baixo-normal-alto, gráficos de evolução, postura e PDF. */
+.assess-evolution-delta.tone-good{color:#7fd6a4}
+.assess-evolution-delta.tone-attention{color:var(--red-text)}
+.assess-evolution-delta.tone-neutral{color:var(--muted)}
+.assess-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+@media(max-width:640px){.assess-charts{grid-template-columns:1fr}}
+.assess-chart-figure{margin:0;min-width:0}
+.assess-chart-figure figcaption{font-weight:850;margin-bottom:6px;text-align:left}
+.assess-bar-lean{fill:var(--green)}
+.assess-bar-fat{fill:var(--red-bright)}
+.assess-chart-legend{font-size:.8rem;color:var(--muted);margin:6px 2px 0;text-align:left}
+.assess-swatch{display:inline-block;width:11px;height:11px;border-radius:3px;vertical-align:-1px;margin:0 4px 0 10px}
+.assess-swatch:first-child{margin-left:0}
+.assess-swatch.lean{background:var(--green)}
+.assess-swatch.fat{background:var(--red-bright)}
+.assess-sheet-wrap{overflow-x:auto;-webkit-overflow-scrolling:touch}
+.assess-sheet{min-width:520px}
+.assess-sheet th,.assess-sheet td{white-space:nowrap}
+.assess-sheet .assess-sheet-measure{position:sticky;left:0;z-index:2;background:var(--surface-2);text-align:left;min-width:132px;max-width:170px;white-space:normal;box-shadow:6px 0 8px -6px rgba(0,0,0,.55)}
+.assess-sheet thead .assess-sheet-measure{z-index:3}
+.assess-sheet-block th{background:#262626;color:var(--ink);text-align:left;letter-spacing:.05em;position:sticky;left:0}
+.assess-sheet-unit{color:var(--faint);font-weight:700}
+.assess-chip{display:inline-flex;align-items:center;gap:2px;margin-left:6px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface-3);color:var(--ink);font-size:.72rem;font-weight:850;white-space:nowrap;vertical-align:middle}
+.assess-chip.tone-good{border-color:var(--green-line);background:var(--green-soft);color:#b9ecd0}
+.assess-chip.tone-attention{border-color:#c98a00;background:#4a3a12;color:#ffe1a1}
+.assess-chip.tone-bad{border-color:var(--red-bright);background:#472326;color:#ffb3ba}
+.assess-chip sup{font-size:.62rem}
+.assess-delta.tone-good{color:#7fd6a4}
+.assess-delta.tone-attention{color:var(--red-text)}
+.assess-delta.tone-neutral{color:var(--muted)}
+.assess-footnotes{margin-top:10px;border-top:1px solid var(--line-soft);padding-top:8px}
+html.student-page .assess-footnotes p,.assess-footnotes p{font-size:.76rem;color:var(--faint);text-align:left;margin:3px 0}
+.assess-ruler-row{margin:14px 0}
+.assess-ruler-head{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.assess-ruler{position:relative;display:flex;height:14px;border-radius:999px;margin-top:8px}
+.assess-ruler-seg{flex:1}
+.assess-ruler .seg-low{background:#8a6a1f;border-radius:999px 0 0 999px}
+.assess-ruler .seg-normal{background:var(--green)}
+.assess-ruler .seg-high{background:var(--red)}
+.assess-ruler-marker{position:absolute;top:50%;width:17px;height:17px;border-radius:50%;background:#fff;border:3px solid #171717;box-shadow:0 0 0 1px rgba(255,255,255,.35),0 2px 8px rgba(0,0,0,.45);transform:translate(-50%,-50%)}
+.assess-ruler-labels{display:flex;justify-content:space-between;color:var(--faint);font-size:.72rem;font-weight:800;margin-top:4px}
+.assess-posture{border-top:1px solid var(--line-soft);padding-top:10px;margin-top:10px}
+.assess-posture:first-of-type{border-top:0;padding-top:0}
+html.student-page .assess-posture-date,.assess-posture-date{color:var(--red-text);font-weight:850;text-align:left}
+.assess-student-summary{border:1px solid var(--green-line);border-radius:14px;background:var(--green-soft);padding:12px}
+.assess-technical{border:1px solid var(--red-bright);border-radius:14px;background:#472326;padding:12px}
+.assess-report-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.assess-preview{margin-top:14px}
+/* Impressão direta da página (o PDF principal abre documento A4
+   próprio): esconde navegação e botões, fundo claro. */
+@media print{
+  .topbar,.demo-banner,.rest,#toast,.assess-report-actions,.student-main-row{display:none!important}
+  body{background:#fff;color:#1c1c1c}
+  .card,.assess-item,.assess-report{background:#fff;color:#1c1c1c;box-shadow:none;border-color:#ccc}
+  .assess-sheet .assess-sheet-measure{background:#f2f2f2;box-shadow:none}
+}

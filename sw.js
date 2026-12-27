@@ -11,14 +11,14 @@
      qualquer dado do aluno: requisições de outra origem, não-GET e
      caminhos fora da lista do shell passam direto para a rede. */
 
-const CACHE = "treino-te-shell-20261226-4";
-const VERSION = "20261226-4";
+const CACHE = "treino-te-shell-20261227-1";
+const VERSION = "20261227-1";
 const SHELL = [
   "./",
   "index.html",
-  "styles.css?v=20261226-4",
-  "app.js?v=20261226-4",
-  "config.js?v=20261226-4",
+  "styles.css?v=20261227-1",
+  "app.js?v=20261227-1",
+  "config.js?v=20261227-1",
   "manifest.webmanifest",
   "assets/icons/icon-192.png",
   "assets/icons/icon-512.png",
