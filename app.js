@@ -56,7 +56,7 @@ const IS_PASSWORD_LINK = ["recovery", "invite"].includes(AUTH_LINK_TYPE) ||
 const sb = BACKEND ? window.supabase.createClient(CONFIG.supabaseUrl, CONFIG.supabaseAnonKey, {
   auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
 }) : null;
-const DEMO_CODE = "";
+const DEMO_CODE = "TE-DEMO";
 const DEMO_KEY = "te_interativo_demo_v1";
 const CURRENT_KEY = "te_interativo_current_session_v1";
 /* Sem alternância Lista/Cartões (decisão do Tiago em 25/12/2026):
@@ -233,7 +233,7 @@ function seedDemoDb() {
     assessmentPhotos: demoAssessmentPhotos,
     students: [
       {id:studentId,name:"Aluno Teste",active:true,access_code:DEMO_CODE},
-      {id:daianeId,name:"Daiane",active:true,access_code:""}
+      {id:daianeId,name:"Daiane",active:true,access_code:"TE-DAIANE"}
     ],
     exercises: structuredClone([...SEED_EXERCISES, ...DAIANE_EXERCISES]),
     workouts: [...workouts, daianeWorkout],
@@ -391,7 +391,10 @@ const state = {
   finReportPeriod: "anual",
   finReportYear: null,
   finReportPart: null,
-  finReportMonth: null
+  finReportMonth: null,
+  /* Formulários pendentes (cadastro+anamnese, 2026-12-30). */
+  formError: "", formNotice: null, formInviteResult: null,
+  selectedSubmissionId: null, formLinkGestId: null, formChecked: null
 };
 
 function toast(message) {
@@ -3396,6 +3399,229 @@ async function fetchExportData(client, sinceISO) {
   return buildExportPayload(studentFiles, assessmentReports, undefined,
     monthlyCharges);
 }
+
+/* Formulário cadastro+anamnese (2026-12-30, decisões do Tiago): código
+   por pessoa de uso único, fotos no formulário, código do app automático
+   ao aprovar, não aprovado apaga em 90 dias. Funções puras: payload v1
+   (assessoria/formulario/CONTRATO.md) -> ficha (cadastro/profile/
+   anamnesis no formato do painel) e de→para do vínculo (só vazios
+   marcados por padrão; divergência ele decide item a item; financeiro
+   nunca vem do formulário). */
+const FORM_PHOTO_KINDS = ["frente", "costas", "direita", "esquerda"];
+function formText(v) { return String(v ?? "").trim(); }
+function formBool(v) { return v === true ? true : v === false ? false : null; }
+function formNum(v) {
+  const n = parseDecimalBR(v);
+  return n === null || Number.isNaN(n) ? null : n;
+}
+function formPayloadToFicha(payload) {
+  const p = (payload && typeof payload === "object") ? payload : {};
+  const c = p.cadastro || {}, r = p.rotina || {}, a = p.anamnese || {};
+  const weekly = Number.isInteger(Number(c.weekly_frequency)) &&
+    Number(c.weekly_frequency) >= 1 && Number(c.weekly_frequency) <= 7
+    ? Number(c.weekly_frequency) : null;
+  const obsParts = [
+    ["Profissão", a.profession], ["Dores atuais", a.pain],
+    ["Intensidade da dor (0-10)", a.pain_intensity],
+    ["Acompanhamento médico", a.medical_followup],
+    ["Liberação médica", a.clearance === true ? "sim"
+      : a.clearance === false ? "não" : a.clearance],
+    ["Outras patologias", a.other_pathologies],
+    ["Sono", [a.sleep_hours ? `${a.sleep_hours}h` : "", a.sleep_quality]
+      .filter(Boolean).join(" · ")],
+    ["Alimentação", a.food],
+    ["Objetivo (detalhe)", c.objective_detail],
+    ["Observações do aluno", a.observations]
+  ].filter(([, v]) => formText(v) !== "")
+    .map(([k, v]) => `${k}: ${formText(v)}`);
+  const draft = {
+    data: {
+      ...adminClone(ADMIN_EMPTY_ANAM_DATA),
+      weeklyFrequency: weekly,
+      lastMedicalVisit: formText(a.last_medical_visit),
+      surgery: formBool(a.surgery), surgeryDetail: formText(a.surgery_detail),
+      fracture: formBool(a.fracture), fractureDetail: formText(a.fracture_detail),
+      diabetesType1: formBool(a.diabetes?.type1),
+      cardiovascularDisease: formBool(a.cardiovascular),
+      cardiovascularDetail: formText(a.cardiovascular_detail),
+      weightKg: formNum(a.weight_kg), heightCm: formNum(a.height_cm),
+      healthPlan: formText(a.health_plan),
+      hypertension: {has: formBool(a.hypertension?.has), medication: ""},
+      diabetes: {has: formBool(a.diabetes?.has), medication: ""},
+      cholesterol: {has: formBool(a.cholesterol?.has), medication: ""},
+      psychiatric: {has: formBool(a.psychiatric?.has),
+        detail: formText(a.psychiatric?.detail),
+        subtypes: Array.isArray(a.psychiatric?.subtypes)
+          ? a.psychiatric.subtypes.map(formText).filter(Boolean) : [],
+        medication: ""},
+      activityLevel: formText(a.activity_level),
+      smoker: formBool(a.smoker),
+      cigarettesPerDay: formNum(a.cigarettes_per_day),
+      stressed: formBool(a.stressed), alcohol: formBool(a.alcohol),
+      alcoholFrequency: formText(a.alcohol_frequency),
+      alcoholQuantity: formText(a.alcohol_quantity), otherInfo: ""
+    },
+    parq: Array.from({length: 7}, (_, i) =>
+      Array.isArray(p.parq) ? formBool(p.parq[i]) : null),
+    parqDate: formText(p.parq_date),
+    medication: formText(a.medication),
+    examsClearance: [formText(a.exams),
+      a.clearance === true ? "liberação médica: sim"
+        : a.clearance === false ? "liberação médica: não"
+        : formText(a.clearance)].filter(Boolean).join(" · "),
+    adherence: "",
+    observations: obsParts.join("\n")
+  };
+  return {
+    cadastro: {
+      name: formText(c.name),
+      modality: ({assessoria_online: "Assessoria online",
+        presencial: "Presencial"})[formText(c.modality)] ||
+        formText(c.modality) || null,
+      birth_date: formText(c.birth_date) || null,
+      whatsapp: formText(c.whatsapp) || null,
+      email: formText(c.email) || null,
+      objective: formText(c.objective) || null,
+      weekly_frequency: weekly, active: true
+    },
+    profile: {
+      nickname: formText(c.nickname), sex: formText(c.sex),
+      city: formText(c.city), uf: formText(c.uf),
+      objective_detail: formText(c.objective_detail),
+      session_minutes: formNum(c.session_minutes),
+      rotina: {
+        where: formText(r.where),
+        equipment: Array.isArray(r.equipment)
+          ? r.equipment.map(formText).filter(Boolean) : [],
+        experience: formText(r.experience),
+        training_time: formText(r.training_time),
+        had_trainer: formBool(r.had_trainer),
+        available: formText(r.available),
+        work_type: formText(r.work_type),
+        other_activities: formText(r.other_activities)
+      },
+      consents: {
+        lgpd: p.consents?.lgpd === true, truth: p.consents?.truth === true,
+        photo_marketing: p.consents?.photo_marketing === true
+      },
+      origin: "formulario"
+    },
+    anamnesis: buildAnamnesisJson({}, draft),
+    draft
+  };
+}
+function formSetPath(obj, path, value) {
+  const parts = String(path).split(".");
+  let cur = obj;
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (!cur[parts[i]] || typeof cur[parts[i]] !== "object") cur[parts[i]] = {};
+    cur = cur[parts[i]];
+  }
+  cur[parts[parts.length - 1]] = value;
+}
+function formIsEmpty(v) {
+  return v === null || v === undefined ||
+    (typeof v === "string" && v.trim() === "") ||
+    (Array.isArray(v) && v.length === 0);
+}
+function formShow(v) {
+  if (formIsEmpty(v)) return "não registrado — confirmar";
+  if (v === true) return "Sim";
+  if (v === false) return "Não";
+  if (Array.isArray(v)) return v.join(", ");
+  return String(v);
+}
+/* De→para do vínculo: uma linha por campo diferente; marcado por padrão
+   só quando o atual está vazio. Nada sobrescreve sem ele marcar. */
+function formDePara(payload, file) {
+  const ficha = formPayloadToFicha(payload);
+  const rows = [];
+  const add = (key, label, from, to) => {
+    if (formIsEmpty(to)) return;
+    if (JSON.stringify(from ?? null) === JSON.stringify(to ?? null)) return;
+    rows.push({key, label, from, to, empty: formIsEmpty(from),
+      checked: formIsEmpty(from)});
+  };
+  const cadLabels = {name: "Nome", modality: "Modalidade",
+    birth_date: "Nascimento", whatsapp: "WhatsApp", email: "E-mail",
+    objective: "Objetivo", weekly_frequency: "Frequência semanal"};
+  Object.entries(cadLabels).forEach(([k, label]) =>
+    add(`cadastro.${k}`, label, file?.[k] ?? null, ficha.cadastro[k]));
+  add("profile.nickname", "Apelido", file?.profile?.nickname, ficha.profile.nickname);
+  add("profile.sex", "Sexo", file?.profile?.sex, ficha.profile.sex);
+  const cur = normalizeAnamnesisDraft(file?.anamnesis || {});
+  const dataLabels = {weightKg: "Peso (kg)", heightCm: "Altura (cm)",
+    lastMedicalVisit: "Última visita médica", surgery: "Cirurgia",
+    surgeryDetail: "Cirurgia (detalhe)", fracture: "Fratura",
+    fractureDetail: "Fratura (detalhe)",
+    cardiovascularDisease: "Doença cardiovascular",
+    cardiovascularDetail: "Cardiovascular (detalhe)",
+    healthPlan: "Plano de saúde", activityLevel: "Nível de atividade",
+    smoker: "Fumante", cigarettesPerDay: "Cigarros/dia",
+    stressed: "Estresse", alcohol: "Álcool",
+    alcoholFrequency: "Álcool (frequência)",
+    alcoholQuantity: "Álcool (quantidade)"};
+  Object.entries(dataLabels).forEach(([k, label]) =>
+    add(`anam.data.${k}`, label, cur.data[k], ficha.draft.data[k]));
+  [["hypertension", "Hipertensão"], ["diabetes", "Diabetes"],
+   ["cholesterol", "Colesterol"], ["psychiatric", "Psiquiátrico"]]
+    .forEach(([k, label]) => add(`anam.data.${k}.has`, label,
+      cur.data[k]?.has, ficha.draft.data[k]?.has));
+  add("anam.medication", "Medicação", cur.medication, ficha.draft.medication);
+  add("anam.examsClearance", "Exames/liberação", cur.examsClearance,
+    ficha.draft.examsClearance);
+  add("anam.observations", "Observações", cur.observations,
+    ficha.draft.observations);
+  ficha.draft.parq.forEach((v, i) =>
+    add(`anam.parq.${i}`, `PAR-Q pergunta ${i + 1}`, cur.parq[i], v));
+  return {ficha, rows};
+}
+/* Aplica só as linhas marcadas sobre a ficha existente. */
+function formApplyChoices(payload, file, checkedKeys) {
+  const {ficha, rows} = formDePara(payload, file);
+  const checked = new Set(checkedKeys || []);
+  const cadastroPatch = {};
+  const profile = {...(file?.profile || {})};
+  const draft = normalizeAnamnesisDraft(file?.anamnesis || {});
+  rows.filter((r) => checked.has(r.key)).forEach((r) => {
+    const [scope, ...rest] = r.key.split(".");
+    if (scope === "cadastro") cadastroPatch[rest[0]] = r.to;
+    else if (scope === "profile") profile[rest[0]] = r.to;
+    else if (rest[0] === "data") formSetPath(draft.data, rest.slice(1).join("."), r.to);
+    else if (rest[0] === "parq") {
+      draft.parq[Number(rest[1])] = r.to;
+      if (ficha.draft.parqDate) draft.parqDate = ficha.draft.parqDate;
+    } else draft[rest[0]] = r.to;
+  });
+  /* Rotina/consentimentos do formulário entram no profile (não apagam o
+     que já existe fora dessas chaves). */
+  profile.rotina = ficha.profile.rotina;
+  profile.consents = ficha.profile.consents;
+  profile.city = profile.city || ficha.profile.city;
+  profile.uf = profile.uf || ficha.profile.uf;
+  if (cadastroPatch.weekly_frequency !== undefined) {
+    draft.data.weeklyFrequency = cadastroPatch.weekly_frequency;
+  }
+  return {cadastroPatch, profile,
+    anamnesis: buildAnamnesisJson(file?.anamnesis || {}, draft)};
+}
+function formPendingSubmissions(submissions) {
+  return (Array.isArray(submissions) ? submissions : [])
+    .filter((s) => s.status === "pending")
+    .sort((a, b) => String(b.submitted_at).localeCompare(String(a.submitted_at)));
+}
+function formDuplicatePending(submissions, submission) {
+  const zap = formText(submission?.payload?.cadastro?.whatsapp).replace(/\D/g, "");
+  if (!zap) return null;
+  return formPendingSubmissions(submissions).find((s) =>
+    s.id !== submission.id &&
+    formText(s.payload?.cadastro?.whatsapp).replace(/\D/g, "") === zap) || null;
+}
+function formInviteLink(code) {
+  return "https://tiagoluizecher-hue.github.io/assessoria-te-online/formulario/?codigo=" +
+    encodeURIComponent(code || "");
+}
+
 /* ADMIN-FILE-END */
 
 /* ---------- Ficha do aluno no painel (Fase 1) ----------
@@ -4263,6 +4489,228 @@ function renderFinReport() {
       <button type="button" class="btn ghost small" data-action="fin-report-download">Baixar resumo (.txt)</button>
     </div>`;
 }
+
+/* ---------- Formulários pendentes (cadastro+anamnese) ----------
+   Código por pessoa de uso único; aluno preenche, cai pendente aqui;
+   aprovar novo cria ficha + código do app automático; vincular mostra
+   de→para (só vazios marcados por padrão). Nada sobrescreve sem marcar. */
+function formSubmissions() { return state.adminData?.formSubmissions || []; }
+function selectedSubmission() {
+  return formSubmissions().find((s) => s.id === state.selectedSubmissionId) || null;
+}
+function renderFormularios() {
+  const pending = formPendingSubmissions(formSubmissions());
+  const sub = selectedSubmission();
+  const entries = adminEntries().filter((e) => e.file);
+  let detail = "";
+  if (sub) {
+    const p = sub.payload || {};
+    const ficha = formPayloadToFicha(p);
+    const parq = parqSummaryAdmin(ficha.draft);
+    const alerts = anamnesisAlertsAdmin(ficha.draft);
+    const dup = formDuplicatePending(formSubmissions(), sub);
+    const linkEntry = entries.find((e) =>
+      String(e.gestId) === String(state.formLinkGestId)) || null;
+    const depara = linkEntry ? formDePara(p, linkEntry.file) : null;
+    const photos = FORM_PHOTO_KINDS.filter((k) => p.photos?.[k]);
+    detail = `<section class="card" aria-label="Formulário de ${esc(ficha.cadastro.name)}">
+      <h2>${esc(ficha.cadastro.name || "Sem nome")}</h2>
+      <p class="small muted">Enviado em ${esc(adminFmtDay(sub.submitted_at))} ·
+        ${esc(ficha.cadastro.modality || "modalidade não registrada")} ·
+        WhatsApp ${esc(ficha.cadastro.whatsapp || "não registrado — confirmar")}</p>
+      ${dup ? `<div class="file-alert" role="alert">Já existe outro formulário
+        pendente deste WhatsApp — confira antes de aprovar para não duplicar a ficha.</div>` : ""}
+      <div class="file-alert ${parq.level === "alert" ? "error" : ""}" role="note">${esc(parq.text)}</div>
+      ${alerts.map((t) => `<div class="file-alert" role="note">${esc(t)}</div>`).join("")}
+      <dl class="assess-kv">
+        <div><dt>Objetivo</dt><dd>${esc(formShow(ficha.cadastro.objective))}</dd></div>
+        <div><dt>Frequência</dt><dd>${esc(formShow(ficha.cadastro.weekly_frequency))}x/semana</dd></div>
+        <div><dt>Nascimento</dt><dd>${esc(formShow(ficha.cadastro.birth_date))}</dd></div>
+        <div><dt>E-mail</dt><dd>${esc(formShow(ficha.cadastro.email))}</dd></div>
+        <div><dt>Onde treina</dt><dd>${esc(formShow(ficha.profile.rotina.where))}</dd></div>
+        <div><dt>Equipamentos</dt><dd>${esc(formShow(ficha.profile.rotina.equipment))}</dd></div>
+        <div><dt>Experiência</dt><dd>${esc(formShow(ficha.profile.rotina.experience))}</dd></div>
+        <div><dt>Medicação</dt><dd>${esc(formShow(ficha.draft.medication))}</dd></div>
+        <div><dt>Observações</dt><dd>${esc(formShow(ficha.draft.observations))}</dd></div>
+      </dl>
+      ${photos.length ? `<h3>Fotos posturais</h3><div class="grid two">
+        ${photos.map((k) => `<figure><img src="${esc(p.photos[k])}" alt="Foto ${k}"
+          style="width:100%;border-radius:12px"><figcaption class="small muted">${k}</figcaption></figure>`).join("")}
+        </div>` : `<p class="small muted">Sem fotos posturais neste envio — não registrado, confirmar.</p>`}
+      <h3>Aprovar como aluno novo</h3>
+      <p class="small muted">Cria a ficha (cadastro + anamnese + fotos) e gera o
+        código do Treino TE automaticamente. Mensalidade/vencimento ficam em
+        branco para você preencher.</p>
+      <button type="button" class="btn red" data-action="form-approve-new">
+        Aprovar como aluno novo e gerar código</button>
+      <h3>Ou vincular a aluno existente</h3>
+      <label for="form-link-student">Aluno</label>
+      <select id="form-link-student">
+        <option value="">Escolha o aluno…</option>
+        ${entries.map((e) => `<option value="${esc(e.gestId)}"
+          ${String(state.formLinkGestId) === String(e.gestId) ? "selected" : ""}>${esc(e.name)}</option>`).join("")}
+      </select>
+      ${depara ? (depara.rows.length ? `
+        <p class="small muted">De → para: só os campos vazios vêm marcados.
+          Divergência só entra se você marcar.</p>
+        ${depara.rows.map((r) => `<label class="row" style="gap:8px;align-items:flex-start">
+          <input type="checkbox" data-form-check="${esc(r.key)}"
+            ${(state.formChecked ? state.formChecked[r.key] : r.checked) ? "checked" : ""}>
+          <span><strong>${esc(r.label)}</strong><br>
+          <span class="small muted">Atual: ${esc(formShow(r.from))}</span><br>
+          <span class="small">Formulário: ${esc(formShow(r.to))}</span></span></label>`).join("")}
+        <button type="button" class="btn red" data-action="form-approve-link">
+          Vincular campos marcados a ${esc(linkEntry.name)}</button>`
+        : `<p class="small muted">Nenhum campo novo ou diferente para ${esc(linkEntry.name)}.</p>`) : ""}
+      <h3>Descartar</h3>
+      <button type="button" class="btn ghost" data-action="form-discard">
+        Descartar formulário</button>
+    </section>`;
+  }
+  return `
+  ${state.formError ? `<div class="file-alert error" role="alert">${esc(state.formError)}</div>` : ""}
+  ${state.formNotice ? `<div class="file-alert ${state.formNotice.kind === "error" ? "error" : ""}"
+    role="status">${esc(state.formNotice.text)}</div>` : ""}
+  ${state.formInviteResult ? `<section class="card"><h2>Link do formulário</h2>
+    <p class="small muted">Código de uso único para ${esc(state.formInviteResult.label || "o aluno")}.
+      Mande o link no WhatsApp; ele expira em ${esc(state.formInviteResult.days)} dias
+      ou ao ser enviado.</p>
+    <div class="codebox">${esc(state.formInviteResult.link)}</div>
+    <button type="button" class="btn red small" data-action="form-copy-link">Copiar link</button>
+    </section>` : ""}
+  <section class="card" aria-label="Gerar código do formulário">
+    <h2>Gerar código para um aluno</h2>
+    <div class="grid two">
+      <div><label for="form-invite-label">Nome (só para você identificar)</label>
+        <input id="form-invite-label" placeholder="Ex.: Maria Silva"></div>
+      <div><label for="form-invite-modality">Modalidade</label>
+        <select id="form-invite-modality">
+          <option value="Assessoria online">Assessoria online</option>
+          <option value="Presencial">Presencial</option>
+        </select></div>
+      <div><label for="form-invite-days">Validade (dias)</label>
+        <input id="form-invite-days" type="number" min="1" max="90" value="30"></div>
+    </div>
+    <button type="button" class="btn red" data-action="form-create-invite"
+      style="margin-top:10px">Gerar código e link</button>
+    <p class="small muted">Formulário não aprovado apaga em 90 dias.
+      <button type="button" class="btn ghost small" data-action="form-cleanup">
+      Limpar vencidos agora</button></p>
+  </section>
+  <section class="card" aria-label="Formulários pendentes">
+    <h2>Formulários pendentes (${pending.length})</h2>
+    ${pending.length ? pending.map((s) => {
+      const c = s.payload?.cadastro || {};
+      const parqYes = (s.payload?.parq || []).filter((a) => a === true).length;
+      return `<button type="button" class="list-item ${state.selectedSubmissionId === s.id ? "active" : ""}"
+        data-action="form-select" data-id="${esc(s.id)}">
+        <strong>${esc(c.name || "Sem nome")}</strong>
+        <span class="list-item-badges">
+          ${parqYes ? `<span class="badge red">PAR-Q ⚠ ${parqYes} SIM</span>` : ""}
+          <span class="badge">${esc(c.modality || "sem modalidade")}</span>
+        </span>
+        <span class="list-item-meta">Enviado em ${esc(adminFmtDay(s.submitted_at))}</span>
+      </button>`;
+    }).join("") : `<p class="muted">Nenhum formulário aguardando revisão.</p>`}
+  </section>
+  ${detail}`;
+}
+async function formCreateInvite() {
+  if (!BACKEND) return toast("Formulário precisa do backend conectado.");
+  const label = $("#form-invite-label")?.value.trim() || "";
+  const modality = $("#form-invite-modality")?.value || "Assessoria online";
+  const days = Math.min(90, Math.max(1, parseInt($("#form-invite-days")?.value, 10) || 30));
+  try {
+    const {data, error} = await sb.rpc("admin_create_form_invite", {
+      p_label: label || null, p_modality: modality,
+      p_student_gest_id: null, p_days: days});
+    if (error) throw error;
+    state.formInviteResult = {label, days, code: data.code,
+      link: formInviteLink(data.code)};
+    state.formNotice = {kind: "ok", text: "Código gerado. Copie o link e mande ao aluno."};
+  } catch (e) {
+    state.formNotice = {kind: "error",
+      text: `Não foi possível gerar o código: ${e.message || "rode a migração 20 no Supabase."}`};
+  }
+  render();
+}
+async function formUploadPhotos(sub) {
+  const paths = {};
+  for (const kind of FORM_PHOTO_KINDS) {
+    const dataUrl = sub.payload?.photos?.[kind];
+    if (!dataUrl) continue;
+    const blob = await (await fetch(dataUrl)).blob();
+    const path = `formulario/${sub.id}/${kind}.jpg`;
+    const {error} = await sb.storage.from("avaliacao-fotos")
+      .upload(path, blob, {contentType: "image/jpeg", upsert: true});
+    if (error) throw error;
+    paths[kind] = path;
+  }
+  return paths;
+}
+async function formApprove(mode) {
+  const sub = selectedSubmission();
+  if (!sub || !BACKEND) return;
+  try {
+    const photoPaths = await formUploadPhotos(sub);
+    let args;
+    if (mode === "novo") {
+      const ficha = formPayloadToFicha(sub.payload);
+      args = {p_submission_id: sub.id, p_mode: "novo", p_gest_id: null,
+        p_cadastro: ficha.cadastro, p_profile: ficha.profile,
+        p_anamnesis: ficha.anamnesis, p_photo_paths: photoPaths};
+    } else {
+      const entry = adminEntries().find((e) =>
+        String(e.gestId) === String(state.formLinkGestId));
+      if (!entry?.file) return toast("Escolha o aluno para vincular.");
+      const {rows} = formDePara(sub.payload, entry.file);
+      const checked = rows.filter((r) =>
+        state.formChecked ? state.formChecked[r.key] : r.checked).map((r) => r.key);
+      const applied = formApplyChoices(sub.payload, entry.file, checked);
+      args = {p_submission_id: sub.id, p_mode: "vincular",
+        p_gest_id: entry.gestId, p_cadastro: applied.cadastroPatch,
+        p_profile: applied.profile, p_anamnesis: applied.anamnesis,
+        p_photo_paths: photoPaths};
+    }
+    const {data, error} = await sb.rpc("admin_approve_form_submission", args);
+    if (error) throw error;
+    state.selectedSubmissionId = null; state.formChecked = null;
+    state.formLinkGestId = null;
+    await loadAdminData();
+    state.formNotice = {kind: "ok", text: mode === "novo"
+      ? `Ficha criada. Código do Treino TE do aluno: ${data.access_code} — entregue e guarde agora, ele não fica visível depois.`
+      : "Formulário vinculado: só os campos marcados entraram na ficha."};
+    render();
+  } catch (e) {
+    state.formNotice = {kind: "error",
+      text: `Não foi possível aprovar: ${e.message || "tente de novo."}`};
+    render();
+  }
+}
+async function formDiscard() {
+  const sub = selectedSubmission();
+  if (!sub || !BACKEND) return;
+  const {error} = await sb.rpc("admin_discard_form_submission",
+    {p_id: sub.id, p_reason: "descartado no painel"});
+  if (error) {
+    state.formNotice = {kind: "error", text: `Não foi possível descartar: ${error.message}`};
+  } else {
+    state.selectedSubmissionId = null;
+    await loadAdminData();
+    state.formNotice = {kind: "ok", text: "Formulário descartado (apaga em 90 dias)." };
+  }
+  render();
+}
+async function formCleanup() {
+  if (!BACKEND) return;
+  const {data, error} = await sb.rpc("admin_cleanup_expired_form_submissions");
+  state.formNotice = error
+    ? {kind: "error", text: `Limpeza não rodou: ${error.message}`}
+    : {kind: "ok", text: `Limpeza feita: ${data ?? 0} formulário(s) vencido(s) apagado(s).`};
+  await loadAdminData();
+  render();
+}
+
 function renderFinanceiro() {
   const month = state.finMonth || (state.finMonth = finMonthOf());
   const charges = finMonthCharges();
@@ -4407,12 +4855,12 @@ function renderAdmin() {
   </div>
   ${state.adminFilesError ? `<div class="file-alert error" role="alert">${esc(state.adminFilesError)}</div>` : ""}
   <div class="tabs" role="tablist" aria-label="Áreas do painel">
-    ${[["alunos", "Alunos"], ["financeiro", "Financeiro"]].map(([id, label]) =>
+    ${[["alunos", "Alunos"], ["financeiro", "Financeiro"], ["formularios", `Formulários${formPendingSubmissions(formSubmissions()).length ? ` (${formPendingSubmissions(formSubmissions()).length})` : ""}`]].map(([id, label]) =>
       `<button type="button" role="tab" aria-selected="${state.adminArea === id}"
         class="tab ${state.adminArea === id ? "active" : ""}"
         data-action="admin-area" data-area="${id}">${label}</button>`).join("")}
   </div>
-  ${state.adminArea === "financeiro" ? renderFinanceiro() : `
+  ${state.adminArea === "financeiro" ? renderFinanceiro() : state.adminArea === "formularios" ? renderFormularios() : `
   <section class="card export-card" aria-label="Exportar alterações">
     <div class="row spread"><h2>Exportar alterações</h2>
     <button type="button" class="btn red small" data-action="export-changes">Exportar alterações</button></div>
@@ -4522,7 +4970,8 @@ async function loadAdminData() {
       monthlyChargesError: "",
       assessments: demoDb.assessments || [],
       assessmentReports: demoDb.assessmentReports || [],
-      assessmentPhotos: demoDb.assessmentPhotos || []
+      assessmentPhotos: demoDb.assessmentPhotos || [],
+      formSubmissions: demoDb.formSubmissions || []
     };
     return;
   }
@@ -4542,6 +4991,7 @@ async function loadAdminData() {
     sb.from("assessments").select("id,gest_id,student_id,student_gest_id,type,assessed_on,weight_kg,height_m,body_fat_pct,fat_mass_kg,lean_mass_kg,bmi,whr,data,conclusion,notes,shared,updated_at").order("assessed_on",{ascending:false}),
     sb.from("assessment_reports").select("id,gest_id,student_id,student_gest_id,title,period_label,next_steps,approved,assessment_gest_ids,data,updated_at").order("updated_at",{ascending:false}),
     sb.from("assessment_photos").select("id,gest_id,assessment_id,assessment_gest_id,student_id,student_gest_id,kind,caption,shared_with_student,updated_at"),
+    sb.from("form_submissions").select("id,invite_id,payload,status,submitted_at,reviewed_at,approved_gest_id").order("submitted_at",{ascending:false}),
     sb.from("monthly_charges").select("id,gest_id,student_gest_id,student_id,student_name,competence,kind,description,amount,due_day,paid,paid_amount,paid_on,payment_method,notes,sessions_total,sessions_used,starts_on,valid_until,session_log,origin,updated_at,gest_synced_at").order("competence",{ascending:false})
   ];
   const [results, fileResults] = await Promise.all([
@@ -4550,14 +5000,17 @@ async function loadAdminData() {
   const failed = results.find(r=>r.error);
   if (failed) throw new Error(failed.error.message);
   const [students,exercises,workouts,workoutExercises,sessions,setLogs] = results.map(r=>r.data || []);
-  const [studentFiles,assessments,assessmentReports,assessmentPhotos,monthlyCharges] =
+  const [studentFiles,assessments,assessmentReports,assessmentPhotos,formSubmissions,monthlyCharges] =
     fileResults.map(r=>r.error ? [] : (r.data || []));
+  state.formError = fileResults[4]?.error
+    ? "Formulários ainda não liberados no Supabase: rode a migração 20 (sync/20-formulario-migracao.sql) para ativar código, envio e aprovação."
+    : "";
   state.adminFilesError = fileResults[0].error
     ? "As fichas do GEST_TE (student_files) ainda não estão disponíveis no Supabase: lista, código, treino e sessões funcionam; cadastro/anamnese liberam depois da sincronização."
     : "";
   state.adminData = {students,exercises,workouts,workoutExercises,sessions,setLogs,
-    studentFiles,assessments,assessmentReports,assessmentPhotos,monthlyCharges,
-    monthlyChargesError: fileResults[4]?.error
+    studentFiles,assessments,assessmentReports,assessmentPhotos,monthlyCharges,formSubmissions,
+    monthlyChargesError: fileResults[5]?.error
       ? "O financeiro (monthly_charges) ainda não está disponível no Supabase: rode a migração 09 e o sync 10 para liberar."
       : ""};
 }
@@ -5794,6 +6247,19 @@ document.addEventListener("click", async (event) => {
     else if (action === "fin-session") await finSession(el.dataset.id, el.dataset.type);
     else if (action === "fin-undo-session") await finUndoSessionAction(el.dataset.id);
     else if (action === "fin-delete") await finDeleteCharge(el.dataset.id);
+    else if (action === "form-create-invite") await formCreateInvite();
+    else if (action === "form-copy-link") {
+      try { await navigator.clipboard.writeText(state.formInviteResult?.link || "");
+        toast("Link copiado."); } catch { toast("Copie o link mostrado na tela."); }
+    }
+    else if (action === "form-select") {
+      state.selectedSubmissionId = el.dataset.id;
+      state.formChecked = null; state.formLinkGestId = null; render();
+    }
+    else if (action === "form-approve-new") await formApprove("novo");
+    else if (action === "form-approve-link") await formApprove("vincular");
+    else if (action === "form-discard") await formDiscard();
+    else if (action === "form-cleanup") await formCleanup();
     else if (action === "create-student") await createStudent();
     else if (action === "rotate-code") await rotateCode(el.dataset.id);
     else if (action === "toggle-student") {
@@ -5859,7 +6325,20 @@ document.addEventListener("click", async (event) => {
 document.addEventListener("change", async (event) => {
   const el = event.target;
   try {
-    if (el.id === "library-group") { state.exerciseGroupFilter = el.value; state.libraryExerciseId = null; render(); }
+    if (el.id === "form-link-student") {
+      state.formLinkGestId = el.value || null; state.formChecked = null; render();
+    }
+    else if (el.matches("[data-form-check]")) {
+      const sub = selectedSubmission();
+      const entry = adminEntries().find((e) =>
+        String(e.gestId) === String(state.formLinkGestId));
+      if (sub && entry?.file && !state.formChecked) {
+        state.formChecked = Object.fromEntries(
+          formDePara(sub.payload, entry.file).rows.map((r) => [r.key, r.checked]));
+      }
+      if (state.formChecked) state.formChecked[el.dataset.formCheck] = el.checked;
+    }
+    else if (el.id === "library-group") { state.exerciseGroupFilter = el.value; state.libraryExerciseId = null; render(); }
     if (el.id === "library-exercise") { state.libraryExerciseId = el.value; render(); }
     else if (el.id === "export-range") { state.exportRange = el.value; render(); }
     else if (el.matches("[data-cadastro-field]")) {
