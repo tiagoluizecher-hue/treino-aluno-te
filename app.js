@@ -393,7 +393,7 @@ const state = {
   finReportPart: null,
   finReportMonth: null,
   /* Formulários pendentes (cadastro+anamnese, 2026-12-30). */
-  formError: "", formNotice: null, formInviteResult: null,
+  formError: "", formNotice: null,
   selectedSubmissionId: null, formLinkGestId: null, formChecked: null
 };
 
@@ -3617,6 +3617,8 @@ function formDuplicatePending(submissions, submission) {
     s.id !== submission.id &&
     formText(s.payload?.cadastro?.whatsapp).replace(/\D/g, "") === zap) || null;
 }
+const FORM_PUBLIC_LINK =
+  "https://tiagoluizecher-hue.github.io/assessoria-te-online/formulario/";
 function formInviteLink(code) {
   return "https://tiagoluizecher-hue.github.io/assessoria-te-online/formulario/?codigo=" +
     encodeURIComponent(code || "");
@@ -4571,29 +4573,15 @@ function renderFormularios() {
   ${state.formError ? `<div class="file-alert error" role="alert">${esc(state.formError)}</div>` : ""}
   ${state.formNotice ? `<div class="file-alert ${state.formNotice.kind === "error" ? "error" : ""}"
     role="status">${esc(state.formNotice.text)}</div>` : ""}
-  ${state.formInviteResult ? `<section class="card"><h2>Link do formulário</h2>
-    <p class="small muted">Código de uso único para ${esc(state.formInviteResult.label || "o aluno")}.
-      Mande o link no WhatsApp; ele expira em ${esc(state.formInviteResult.days)} dias
-      ou ao ser enviado.</p>
-    <div class="codebox">${esc(state.formInviteResult.link)}</div>
-    <button type="button" class="btn red small" data-action="form-copy-link">Copiar link</button>
-    </section>` : ""}
-  <section class="card" aria-label="Gerar código do formulário">
-    <h2>Gerar código para um aluno</h2>
-    <div class="grid two">
-      <div><label for="form-invite-label">Nome (só para você identificar)</label>
-        <input id="form-invite-label" placeholder="Ex.: Maria Silva"></div>
-      <div><label for="form-invite-modality">Modalidade</label>
-        <select id="form-invite-modality">
-          <option value="Assessoria online">Assessoria online</option>
-          <option value="Presencial">Presencial</option>
-        </select></div>
-      <div><label for="form-invite-days">Validade (dias)</label>
-        <input id="form-invite-days" type="number" min="1" max="90" value="30"></div>
-    </div>
-    <button type="button" class="btn red" data-action="form-create-invite"
-      style="margin-top:10px">Gerar código e link</button>
-    <p class="small muted">Formulário não aprovado apaga em 90 dias.
+  <section class="card" aria-label="Link do formulário">
+    <h2>Link do formulário (sem código)</h2>
+    <p class="small muted">Mande este link no WhatsApp: a pessoa abre e preenche
+      direto, sem código nem senha. O envio cai aqui nos pendentes para você
+      aprovar. Formulário não aprovado apaga em 90 dias.</p>
+    <div class="codebox">${esc(FORM_PUBLIC_LINK)}</div>
+    <button type="button" class="btn red small" data-action="form-copy-link"
+      style="margin-top:10px">Copiar link</button>
+    <p class="small muted">
       <button type="button" class="btn ghost small" data-action="form-cleanup">
       Limpar vencidos agora</button></p>
   </section>
@@ -4614,25 +4602,6 @@ function renderFormularios() {
     }).join("") : `<p class="muted">Nenhum formulário aguardando revisão.</p>`}
   </section>
   ${detail}`;
-}
-async function formCreateInvite() {
-  if (!BACKEND) return toast("Formulário precisa do backend conectado.");
-  const label = $("#form-invite-label")?.value.trim() || "";
-  const modality = $("#form-invite-modality")?.value || "Assessoria online";
-  const days = Math.min(90, Math.max(1, parseInt($("#form-invite-days")?.value, 10) || 30));
-  try {
-    const {data, error} = await sb.rpc("admin_create_form_invite", {
-      p_label: label || null, p_modality: modality,
-      p_student_gest_id: null, p_days: days});
-    if (error) throw error;
-    state.formInviteResult = {label, days, code: data.code,
-      link: formInviteLink(data.code)};
-    state.formNotice = {kind: "ok", text: "Código gerado. Copie o link e mande ao aluno."};
-  } catch (e) {
-    state.formNotice = {kind: "error",
-      text: `Não foi possível gerar o código: ${e.message || "rode a migração 20 no Supabase."}`};
-  }
-  render();
 }
 async function formUploadPhotos(sub) {
   const paths = {};
@@ -5003,7 +4972,7 @@ async function loadAdminData() {
   const [studentFiles,assessments,assessmentReports,assessmentPhotos,formSubmissions,monthlyCharges] =
     fileResults.map(r=>r.error ? [] : (r.data || []));
   state.formError = fileResults[4]?.error
-    ? "Formulários ainda não liberados no Supabase: rode a migração 20 (sync/20-formulario-migracao.sql) para ativar código, envio e aprovação."
+    ? "Formulários ainda não liberados no Supabase: rode as migrações 20 e 23 (sync/20-formulario-migracao.sql e sync/23-formulario-sem-codigo.sql) para ativar envio sem código e aprovação."
     : "";
   state.adminFilesError = fileResults[0].error
     ? "As fichas do GEST_TE (student_files) ainda não estão disponíveis no Supabase: lista, código, treino e sessões funcionam; cadastro/anamnese liberam depois da sincronização."
@@ -6247,9 +6216,8 @@ document.addEventListener("click", async (event) => {
     else if (action === "fin-session") await finSession(el.dataset.id, el.dataset.type);
     else if (action === "fin-undo-session") await finUndoSessionAction(el.dataset.id);
     else if (action === "fin-delete") await finDeleteCharge(el.dataset.id);
-    else if (action === "form-create-invite") await formCreateInvite();
     else if (action === "form-copy-link") {
-      try { await navigator.clipboard.writeText(state.formInviteResult?.link || "");
+      try { await navigator.clipboard.writeText(FORM_PUBLIC_LINK);
         toast("Link copiado."); } catch { toast("Copie o link mostrado na tela."); }
     }
     else if (action === "form-select") {
