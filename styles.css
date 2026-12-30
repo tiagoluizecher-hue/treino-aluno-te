@@ -566,3 +566,21 @@ html.student-page .assess-posture-date,.assess-posture-date{color:var(--red-text
   .card,.assess-item,.assess-report{background:#fff;color:#1c1c1c;box-shadow:none;border-color:#ccc}
   .assess-sheet .assess-sheet-measure{background:#f2f2f2;box-shadow:none}
 }
+
+/* Gamificação MVP (30/12/2026): card nível/XP/sequência na home e +XP
+   no resumo. Marca TE, sem ranking, sem punição. */
+.gam-card{padding:12px 14px}
+.gam-head{display:flex;justify-content:space-between;align-items:center;gap:10px}
+.gam-level{display:flex;align-items:baseline;gap:8px}
+.gam-level strong{font-size:1.15rem}
+.gam-level span{color:var(--red-text);font-weight:850}
+.gam-streak{font-weight:900;white-space:nowrap}
+.gam-progress{margin:10px 0 6px}
+.gam-xp-line{margin:0;color:var(--muted);font-size:.88rem}
+.gam-week{display:flex;gap:6px;margin-top:10px}
+.gam-dot{flex:1;text-align:center;padding:5px 0;border-radius:999px;background:var(--surface-3);color:var(--faint);font-size:.75rem;font-weight:850;border:1px solid var(--line-soft)}
+.gam-dot.done{background:var(--red);color:#fff;box-shadow:var(--neon-glow)}
+.gam-dot.today{border-color:var(--red-bright);color:var(--ink)}
+.gam-summary{border:1px solid var(--red-bright);border-radius:14px;background:var(--surface-2,var(--surface));padding:12px;margin:10px 0;text-align:center}
+.gam-summary>strong{font-size:1.4rem;color:var(--red-text)}
+.gam-levelup{font-weight:900;margin:6px 0}

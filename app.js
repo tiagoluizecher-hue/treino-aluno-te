@@ -344,6 +344,9 @@ const state = {
      demanda ao abrir a aba; resetados a cada login/logout. */
   studentTab: "treino",
   assessments: {status: "idle", data: null, error: ""},
+  /* Gamificação MVP: XP/nível/sequência calculados na leitura; se a RPC
+     ainda não existe (migração 24), fica null e nada aparece. */
+  gamification: {status: "idle", data: null},
   assessmentMetric: "weight",
   restEndsAt: null,
   restTotal: 0,
@@ -833,6 +836,7 @@ function renderStudent() {
       <p class="hero-subtitle"><span class="microcycle-label">Treino</span><span>Sem treino ativo no momento</span></p>
     </section>
     ${renderStudentMainTabs()}
+    ${renderGamificationCard()}
     <section class="card"><h2>Ainda não há treino ativo para você</h2>
       <p>Fale com o Tiago. Tuas avaliações, quando houver, ficam na aba Avaliações.</p>
     </section>`;
@@ -851,6 +855,7 @@ function renderStudent() {
   </section>
 
   ${renderStudentMainTabs()}
+  ${renderGamificationCard()}
   <div class="row spread student-workout-row">
     <div class="tabs student-workout-tabs" role="tablist" aria-label="Treinos do microciclo">
       ${state.portal.workouts.map(w => `<button class="tab ${w.id === workout.id ? "active" : ""}" data-action="select-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}
@@ -977,11 +982,251 @@ function renderSummary(summary) {
       <div class="card"><strong>PSE da sessão</strong><div class="clock">${summary.session_rpe ?? "—"}/10</div></div>
     </div>
     <p>${summary.doneSets} séries concluídas em ${esc(summary.workoutName)}.</p>
+    ${renderSummaryXp(summary)}
     ${summary.comment ? `<p><strong>Comentário:</strong> ${esc(summary.comment)}</p>` : ""}
     <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead>
     <tbody>${summary.rows.map(r=>`<tr><td>${esc(r.exercise)}</td><td>${r.set}</td><td>${r.load ?? "—"} kg</td><td>${fmtTime(r.duration)}</td><td>${r.rpe ?? "—"}</td></tr>`).join("")}</tbody></table></div>
   </section>`;
 }
+
+
+/* Card de gamificação na home do aluno (amostra aprovada 30/12). */
+function renderGamificationCard() {
+  const g = state.gamification.data;
+  if (!g) return "";
+  const dayLabels = ["S", "T", "Q", "Q", "S", "S", "D"];
+  const trained = new Set(g.currentWeekDayKeys);
+  const dots = dayLabels.map((label, i) => {
+    const key = gamAddDays(g.currentMonday, i);
+    const cls = trained.has(key) ? "done" : key === g.todayKey ? "today" : "";
+    return `<span class="gam-dot ${cls}" aria-label="${label}${trained.has(key) ? " treinado" : ""}">${label}</span>`;
+  }).join("");
+  return `<section class="card gam-card" aria-label="Teu progresso: nível ${g.level}, ${esc(g.title)}">
+    <div class="gam-head">
+      <div class="gam-level"><strong>Nível ${g.level}</strong><span>${esc(g.title)}</span></div>
+      <div class="gam-streak" aria-label="${g.streak} ${g.streak === 1 ? "semana" : "semanas"} de sequência">🔥 ${g.streak} ${g.streak === 1 ? "semana" : "semanas"} de sequência</div>
+    </div>
+    <div class="progress gam-progress" role="progressbar" aria-label="${g.xp} pontos, faltam ${g.xpToNext} pontos para o nível ${g.nextLevel}" aria-valuemin="${g.levelXp}" aria-valuemax="${g.nextLevelXp}" aria-valuenow="${g.xp}"><div style="width:${g.progressPct}%"></div></div>
+    <p class="gam-xp-line"><strong>${g.xp} pontos</strong> · faltam ${g.xpToNext} pontos pro nível ${g.nextLevel}${g.frequency ? ` · semana: ${g.currentWeekDays}/${g.frequency} treinos${g.weekClosedNow ? " ✓ meta fechada" : ""}` : ""}</p>
+    <div class="gam-week" aria-hidden="true">${dots}</div>
+  </section>`;
+}
+function renderSummaryXp(summary) {
+  const gam = summary.gamification;
+  if (!gam) return "";
+  if (gam.xpGain > 0) {
+    return `<div class="gam-summary" role="status">
+      <strong>+${gam.xpGain} pontos</strong>${gam.weekBonus ? " · semana fechada, bônus incluído 🎉" : ""}
+      ${gam.levelUp ? `<div class="gam-levelup">⭐ Nível subiu! Agora és nível ${gam.level} · ${esc(gam.title)}</div>` : ""}
+      <div class="small">Total ${gam.xp} pontos · faltam ${gam.xpToNext} pontos pro nível ${gam.nextLevel}${gam.streak ? ` · 🔥 ${gam.streak} ${gam.streak === 1 ? "semana" : "semanas"} de sequência` : ""}</div>
+    </div>`;
+  }
+  return `<p class="muted small">${summary.total_seconds < GAM_MIN_SECONDS
+    ? "Sessão registrada. Treinos de 10 minutos ou mais contam pontos."
+    : "Sessão registrada. Os pontos de hoje já estavam contados — constância é o que conta."}</p>`;
+}
+/* Carrega e calcula a gamificação do aluno logado. Falha (ex.:
+   migração 24 ainda não rodada) = sem card, sem travar o portal. */
+async function loadGamification() {
+  try {
+    let input;
+    if (BACKEND) {
+      const {data, error} = await sb.rpc("student_get_gamification",
+        {p_access_code: state.accessCode});
+      if (error) throw error;
+      input = {
+        sessions: data?.sessions || [],
+        assessmentDates: data?.assessment_dates || [],
+        checkinDates: data?.checkin_dates || [],
+        weeklyFrequency: data?.weekly_frequency ?? null,
+        activeWorkouts: data?.active_workouts ?? state.portal?.workouts?.length ?? 0
+      };
+    } else {
+      const studentId = state.portal?.student?.id;
+      const workoutById = Object.fromEntries((demoDb.workouts || []).map(w => [w.id, w]));
+      const file = (demoDb.studentFiles || []).find(f => f.student_id === studentId);
+      input = {
+        sessions: (demoDb.sessions || []).filter(x => x.student_id === studentId)
+          .map(x => ({...x, microcycle_key: gamMicrocycleKey(workoutById[x.workout_id])})),
+        assessmentDates: (demoDb.assessments || [])
+          .filter(a => a.student_id === studentId).map(a => a.assessed_on),
+        checkinDates: [],
+        weeklyFrequency: file?.weekly_frequency ?? null,
+        activeWorkouts: state.portal?.workouts?.length ?? 0
+      };
+    }
+    state.gamification = {status: "ready", data: computeGamification(input)};
+  } catch (_) {
+    state.gamification = {status: "error", data: null};
+  }
+  return state.gamification.data;
+}
+function gamMicrocycleKey(workout) {
+  if (!workout) return "sem-microciclo";
+  const name = workout.microcycle_name || "";
+  const starts = String(workout.microcycle_starts_on || "").slice(0, 10);
+  return name || starts ? `${starts}|${name}` : "sem-microciclo";
+}
+/* Painel: nível/sequência por aluno com os dados já carregados. */
+function gamificationForEntry(entry) {
+  if (!entry?.studentId || !state.adminData) return null;
+  const workoutById = Object.fromEntries((state.adminData.workouts || []).map(w => [w.id, w]));
+  return computeGamification({
+    sessions: (state.adminData.sessions || [])
+      .filter(x => String(x.student_id) === String(entry.studentId))
+      .map(x => ({...x, microcycle_key: gamMicrocycleKey(workoutById[x.workout_id])})),
+    assessmentDates: entryRows(entry, state.adminData.assessments || [])
+      .map(a => a.assessed_on),
+    checkinDates: [],
+    weeklyFrequency: entry.file?.weekly_frequency ?? null,
+    activeWorkouts: (state.adminData.workouts || [])
+      .filter(w => String(w.student_id) === String(entry.studentId) && w.active).length
+  });
+}
+
+/* GAMIFICATION-START — funções puras (sem DOM) da gamificação MVP
+   (esboço aprovado 30/12/2026, testes em tests/gamificacao.test.mjs).
+   XP só sobe, nunca pune: treino concluído 100 (máx. 1/dia, sessão
+   finished de 10+ min), semana fechada +50, reavaliação 150 (por data
+   distinta), check-in 30 (fonte ainda não existe: fase 2, entra vazio),
+   primeiro treino de cada microciclo/ficha nova +20. Sem XP por
+   carga/PSE/tempo. Sequência = semanas seguidas (seg–dom, fuso
+   America/Sao_Paulo) batendo a frequência; semana atual ainda aberta
+   não quebra a sequência. Sem ranking entre alunos. */
+const GAM_XP = {workout: 100, week: 50, assessment: 150, checkin: 30, newCycle: 20};
+const GAM_MIN_SECONDS = 600;
+const GAM_LEVELS = [
+  {level: 1, xp: 0, title: "Iniciante TE"},
+  {level: 2, xp: 300, title: "Iniciante TE"},
+  {level: 3, xp: 700, title: "Iniciante TE"},
+  {level: 4, xp: 1200, title: "Iniciante TE"},
+  {level: 5, xp: 1800, title: "Constante"},
+  {level: 6, xp: 2600, title: "Constante"},
+  {level: 7, xp: 3600, title: "Constante"},
+  {level: 8, xp: 4800, title: "Forte"},
+  {level: 9, xp: 6200, title: "Forte"},
+  {level: 10, xp: 8000, title: "Elite TE"}
+];
+function gamLevelForXp(xp) {
+  const total = Math.max(0, Number(xp) || 0);
+  let current = GAM_LEVELS[0], next = null;
+  for (const row of GAM_LEVELS) {
+    if (total >= row.xp) current = row;
+    else { next = row; break; }
+  }
+  if (!next) { /* depois do 10: +2.000 XP por nível, Elite TE */
+    const extra = Math.floor((total - 8000) / 2000);
+    current = {level: 10 + extra, xp: 8000 + extra * 2000, title: "Elite TE"};
+    next = {level: current.level + 1, xp: current.xp + 2000, title: "Elite TE"};
+  }
+  const span = next.xp - current.xp;
+  return {
+    level: current.level, title: current.title,
+    levelXp: current.xp, nextLevel: next.level, nextLevelXp: next.xp,
+    xpToNext: next.xp - total,
+    progressPct: span > 0 ? Math.min(100, Math.round((total - current.xp) / span * 100)) : 100
+  };
+}
+/* Dia civil em America/Sao_Paulo (YYYY-MM-DD) de um instante ISO. */
+function gamDayKey(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Sao_Paulo", year: "numeric", month: "2-digit", day: "2-digit"
+  }).formatToParts(d);
+  const get = (t) => parts.find(p => p.type === t)?.value;
+  return `${get("year")}-${get("month")}-${get("day")}`;
+}
+/* Segunda-feira (YYYY-MM-DD) da semana de um dia civil. */
+function gamWeekMonday(dayKey) {
+  const [y, m, d] = String(dayKey).split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  const dow = (date.getUTCDay() + 6) % 7; /* seg=0 ... dom=6 */
+  date.setUTCDate(date.getUTCDate() - dow);
+  return date.toISOString().slice(0, 10);
+}
+function gamAddDays(dayKey, days) {
+  const [y, m, d] = String(dayKey).split("-").map(Number);
+  const date = new Date(Date.UTC(y, m - 1, d + days));
+  return date.toISOString().slice(0, 10);
+}
+/* sessions: [{started_at,total_seconds,status,microcycle_key}]
+   assessmentDates/checkinDates: ["YYYY-MM-DD"] (ou ISO).
+   weeklyFrequency: ficha (1–7) ou null; activeWorkouts: nº de treinos
+   ativos (fallback de frequência). now: Date (testável). */
+function computeGamification(input = {}) {
+  const sessions = Array.isArray(input.sessions) ? input.sessions : [];
+  const freqRaw = Number(input.weeklyFrequency) ||
+    Number(input.activeWorkouts) || 0;
+  const frequency = freqRaw >= 1 && freqRaw <= 7 ? Math.round(freqRaw) : null;
+
+  const qualifying = sessions
+    .filter(s => s && s.status === "finished" &&
+      Number(s.total_seconds) >= GAM_MIN_SECONDS && gamDayKey(s.started_at))
+    .map(s => ({day: gamDayKey(s.started_at), cycle: s.microcycle_key || "sem-microciclo",
+      started: String(s.started_at)}))
+    .sort((a, b) => a.started.localeCompare(b.started));
+  /* 1 treino valendo XP por dia (o primeiro do dia). */
+  const byDay = new Map();
+  for (const s of qualifying) if (!byDay.has(s.day)) byDay.set(s.day, s);
+  const days = [...byDay.values()];
+  const cycles = new Set(days.map(s => s.cycle));
+
+  const weekDays = new Map(); /* segunda -> Set de dias */
+  for (const s of days) {
+    const monday = gamWeekMonday(s.day);
+    if (!weekDays.has(monday)) weekDays.set(monday, new Set());
+    weekDays.get(monday).add(s.day);
+  }
+  const closedWeeks = frequency
+    ? [...weekDays.entries()].filter(([, set]) => set.size >= frequency)
+        .map(([monday]) => monday).sort()
+    : [];
+
+  const todayKey = gamDayKey((input.now || new Date()).toISOString());
+  const currentMonday = gamWeekMonday(todayKey);
+  let seq = 0, bestStreak = 0, run = 0, prev = null;
+  for (const monday of closedWeeks) {
+    run = prev && gamAddDays(prev, 7) === monday ? run + 1 : 1;
+    bestStreak = Math.max(bestStreak, run);
+    prev = monday;
+  }
+  /* Sequência atual: termina nesta semana (se já fechou) ou na passada
+     (semana aberta não quebra); mais antigo que isso, zerou em silêncio. */
+  if (closedWeeks.length) {
+    const last = closedWeeks[closedWeeks.length - 1];
+    if (last === currentMonday || last === gamAddDays(currentMonday, -7)) {
+      seq = 1;
+      for (let i = closedWeeks.length - 2; i >= 0; i--) {
+        if (gamAddDays(closedWeeks[i], 7) === closedWeeks[i + 1]) seq++;
+        else break;
+      }
+    }
+  }
+
+  const distinctDates = (list) => new Set((Array.isArray(list) ? list : [])
+    .map(v => /^\d{4}-\d{2}-\d{2}$/.test(String(v)) ? String(v) : gamDayKey(v))
+    .filter(Boolean)).size;
+  const breakdown = {
+    workouts: days.length * GAM_XP.workout,
+    weeks: closedWeeks.length * GAM_XP.week,
+    assessments: distinctDates(input.assessmentDates) * GAM_XP.assessment,
+    checkins: distinctDates(input.checkinDates) * GAM_XP.checkin,
+    newCycles: cycles.size * GAM_XP.newCycle
+  };
+  const xp = Object.values(breakdown).reduce((a, b) => a + b, 0);
+  const currentWeekSet = weekDays.get(currentMonday) || new Set();
+  return {
+    xp, ...gamLevelForXp(xp), breakdown, frequency,
+    totalWorkouts: days.length, weeksClosed: closedWeeks.length,
+    streak: seq, bestStreak,
+    currentWeekDays: currentWeekSet.size,
+    currentWeekDayKeys: [...currentWeekSet].sort(),
+    currentMonday, todayKey,
+    weekClosedNow: closedWeeks.includes(currentMonday)
+  };
+}
+/* GAMIFICATION-END */
 
 /* ASSESSMENTS-START — funções puras (sem DOM) da aba Avaliações,
    testadas em tests/assessments.test.mjs. O portal lê a RPC
@@ -3714,6 +3959,7 @@ function renderStudentListItems(entries) {
         ? `R$ ${fmtMoneyBR(f.monthly_fee)}${f.due_day ? ` · vence dia ${f.due_day}` : ""}` : "",
       f?.weekly_frequency ? `${f.weekly_frequency}x/semana` : ""
     ].filter(Boolean).join(" · ");
+    const gam = gamificationForEntry(e);
     return `<button type="button" class="list-item ${state.selectedEntryKey === e.key ? "active" : ""}"
       data-action="select-student" data-key="${esc(e.key)}"
       aria-label="Abrir ficha de ${esc(e.name)}">
@@ -3723,6 +3969,7 @@ function renderStudentListItems(entries) {
         ${parqYes ? `<span class="badge red">PAR-Q ⚠ ${parqYes} SIM</span>` : ""}
         ${!e.file ? `<span class="badge amber">sem ficha do GEST_TE</span>` : ""}
         ${e.file && !e.hasPortal ? `<span class="badge amber">sem acesso ao app</span>` : ""}
+        ${gam && gam.totalWorkouts ? `<span class="badge" title="${gam.xp} pontos · ${gam.totalWorkouts} treinos · melhor sequência ${gam.bestStreak} semanas">Nv ${gam.level} ${esc(gam.title)}${gam.streak ? ` · 🔥 ${gam.streak} sem de sequência` : ""}</span>` : ""}
       </span>
       ${meta ? `<span class="list-item-meta">${esc(meta)}</span>` : ""}
     </button>`;
@@ -5014,7 +5261,9 @@ async function studentLogin() {
     state.summary = null;
     state.studentTab = "treino";
     state.assessments = {status: "idle", data: null, error: ""};
+    state.gamification = {status: "idle", data: null};
     state.assessmentMetric = "weight";
+    await loadGamification();
     restoreCurrentSession();
     toast(`Bem-vindo, ${state.portal.student.name}.`);
   } catch (e) {
@@ -5254,9 +5503,19 @@ async function finishSession() {
         });
       }
     }
+    const gamBefore = state.gamification.data;
+    const gamAfter = await loadGamification();
     state.summary = {
       workoutName:workout.name,total_seconds:total,session_rpe:rpe,
-      comment,doneSets:rows.length,rows
+      comment,doneSets:rows.length,rows,
+      gamification: gamAfter ? {
+        xpGain: Math.max(0, gamAfter.xp - (gamBefore?.xp || 0)),
+        weekBonus: gamAfter.weeksClosed > (gamBefore?.weeksClosed || 0),
+        levelUp: gamAfter.level > (gamBefore?.level || 1),
+        level: gamAfter.level, title: gamAfter.title, xp: gamAfter.xp,
+        xpToNext: gamAfter.xpToNext, nextLevel: gamAfter.nextLevel,
+        streak: gamAfter.streak
+      } : null
     };
     state.session = null;
     clearRest();
@@ -5884,7 +6143,7 @@ document.addEventListener("click", async (event) => {
     else if (action === "install-app") await installApp();
     else if (action === "student-login") await studentLogin();
     else if (action === "student-logout") {
-      state.portal = null; state.accessCode = ""; state.session = null; state.summary = null;
+      state.portal = null; state.accessCode = ""; state.session = null; state.summary = null; state.gamification = {status: "idle", data: null};
       state.studentTab = "treino";
       state.assessments = {status: "idle", data: null, error: ""};
       state.assessmentMetric = "weight";
