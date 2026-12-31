@@ -584,3 +584,24 @@ html.student-page .assess-posture-date,.assess-posture-date{color:var(--red-text
 .gam-summary{border:1px solid var(--red-bright);border-radius:14px;background:var(--surface-2,var(--surface));padding:12px;margin:10px 0;text-align:center}
 .gam-summary>strong{font-size:1.4rem;color:var(--red-text)}
 .gam-levelup{font-weight:900;margin:6px 0}
+
+/* Monitoramento (31/12/2026): reps no modal, check-in semanal,
+   cards/gráfico/selo no painel. Aluno só vê o check-in. */
+.reps-row{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:10px 0}
+.reps-row label{margin:0;font-weight:800}
+.recovery-card{padding:12px 14px}
+.recovery-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:6px 0}
+.recovery-item>span{font-weight:800}
+.recovery-scale{display:flex;gap:6px}
+.recovery-scale button{min-width:40px}
+.grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
+@media(max-width:760px){.grid.three{grid-template-columns:1fr}}
+.mon-cards .card{box-shadow:none}
+.mon-attention{border:1px solid #d9a441;background:rgba(217,164,65,.14);border-radius:14px;padding:12px;margin:10px 0}
+.mon-chart{display:flex;gap:14px;align-items:flex-end;height:170px;padding:10px 4px 0}
+.mon-bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:4px;height:100%}
+.mon-bar-track{flex:1;width:100%;max-width:64px;display:flex;align-items:flex-end;background:var(--surface-3);border-radius:10px;overflow:hidden}
+.mon-bar{width:100%;background:var(--muted);border-radius:10px 10px 0 0;min-height:2px}
+.mon-bar.current{background:var(--red)}
+.mon-bar-value{font-weight:900}
+.mon-bar-label{font-size:.8rem;color:var(--muted);font-weight:800}

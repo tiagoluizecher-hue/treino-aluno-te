@@ -254,7 +254,8 @@ function seedDemoDb() {
       }))
     ],
     sessions: [],
-    setLogs: []
+    setLogs: [],
+    recoveryCheckins: []
   };
 }
 
@@ -304,7 +305,7 @@ function loadDemoDb() {
            studentFiles/avaliações/relatórios/fotos da demo: preenche só
            o que falta (fill-only), sem tocar no que já foi editado. */
         const seed = seedDemoDb();
-        ["studentFiles","assessments","assessmentReports","assessmentPhotos"].forEach((key) => {
+        ["studentFiles","assessments","assessmentReports","assessmentPhotos","recoveryCheckins"].forEach((key) => {
           if (!Array.isArray(db[key])) { db[key] = seed[key]; migrated = true; }
         });
         if (migrated) localStorage.setItem(DEMO_KEY, JSON.stringify(db));
@@ -347,6 +348,9 @@ const state = {
   /* Gamificação MVP: XP/nível/sequência calculados na leitura; se a RPC
      ainda não existe (migração 24), fica null e nada aparece. */
   gamification: {status: "idle", data: null},
+  /* Check-in semanal de recuperação (monitoramento 31/12): card na
+     home, +30 pontos 1x/semana; aluno não vê carga interna/selo. */
+  recovery: {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false},
   assessmentMetric: "weight",
   restEndsAt: null,
   restTotal: 0,
@@ -837,6 +841,7 @@ function renderStudent() {
     </section>
     ${renderStudentMainTabs()}
     ${renderGamificationCard()}
+    ${renderRecoveryCard()}
     <section class="card"><h2>Ainda não há treino ativo para você</h2>
       <p>Fale com o Tiago. Tuas avaliações, quando houver, ficam na aba Avaliações.</p>
     </section>`;
@@ -856,6 +861,7 @@ function renderStudent() {
 
   ${renderStudentMainTabs()}
   ${renderGamificationCard()}
+  ${renderRecoveryCard()}
   <div class="row spread student-workout-row">
     <div class="tabs student-workout-tabs" role="tablist" aria-label="Treinos do microciclo">
       ${state.portal.workouts.map(w => `<button class="tab ${w.id === workout.id ? "active" : ""}" data-action="select-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}
@@ -960,9 +966,17 @@ function renderSetRpeModal() {
   if (!pending) return "";
   return `<div class="modal-back rpe-back" role="dialog" aria-modal="true" aria-labelledby="set-rpe-title">
     <div class="modal rpe-modal">
-      <span class="badge red">${pending.adjusting ? "Ajustar esforço" : "Série concluída"}</span>
+      <span class="badge red">${pending.adjusting ? "Ajustar esforço e reps" : "Série concluída"}</span>
       <h2 id="set-rpe-title">Como foi o esforço?</h2>
-      <p>${esc(pending.exerciseName)} — série ${pending.setNumber}. Toque em um número de 0 a 10.</p>
+      <p>${esc(pending.exerciseName)} — série ${pending.setNumber}. Confira as repetições feitas e toque no esforço de 0 a 10.</p>
+      <div class="reps-row">
+        <label for="set-reps">Repetições feitas</label>
+        <div class="loadbox compact-loadbox">
+          <button type="button" class="stepper" data-action="reps-step" data-step="-1" aria-label="Diminuir repetições">−</button>
+          <input id="set-reps" inputmode="numeric" value="${pending.reps ?? ""}" aria-label="Repetições feitas nesta série">
+          <button type="button" class="stepper" data-action="reps-step" data-step="1" aria-label="Aumentar repetições">+</button>
+        </div>
+      </div>
       <div class="rpe rpe-large">
         ${Array.from({length:11},(_,r)=>
           `<button data-action="set-rpe" data-we="${pending.weId}" data-set="${pending.setNumber}" data-value="${r}" aria-label="Percepção de esforço ${r}">${r}</button>`
@@ -984,8 +998,8 @@ function renderSummary(summary) {
     <p>${summary.doneSets} séries concluídas em ${esc(summary.workoutName)}.</p>
     ${renderSummaryXp(summary)}
     ${summary.comment ? `<p><strong>Comentário:</strong> ${esc(summary.comment)}</p>` : ""}
-    <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead>
-    <tbody>${summary.rows.map(r=>`<tr><td>${esc(r.exercise)}</td><td>${r.set}</td><td>${r.load ?? "—"} kg</td><td>${fmtTime(r.duration)}</td><td>${r.rpe ?? "—"}</td></tr>`).join("")}</tbody></table></div>
+    <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Reps</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead>
+    <tbody>${summary.rows.map(r=>`<tr><td>${esc(r.exercise)}</td><td>${r.set}</td><td>${r.reps ?? "—"}</td><td>${r.load ?? "—"} kg</td><td>${fmtTime(r.duration)}</td><td>${r.rpe ?? "—"}</td></tr>`).join("")}</tbody></table></div>
   </section>`;
 }
 
@@ -1050,7 +1064,8 @@ async function loadGamification() {
           .map(x => ({...x, microcycle_key: gamMicrocycleKey(workoutById[x.workout_id])})),
         assessmentDates: (demoDb.assessments || [])
           .filter(a => a.student_id === studentId).map(a => a.assessed_on),
-        checkinDates: [],
+        checkinDates: (demoDb.recoveryCheckins || [])
+          .filter(c => c.student_id === studentId).map(c => c.week_start),
         weeklyFrequency: file?.weekly_frequency ?? null,
         activeWorkouts: state.portal?.workouts?.length ?? 0
       };
@@ -1060,6 +1075,106 @@ async function loadGamification() {
     state.gamification = {status: "error", data: null};
   }
   return state.gamification.data;
+}
+
+/* Card de check-in semanal de recuperação (monitoramento 31/12):
+   5 itens 1–5 (1 = pior, 5 = melhor), +30 pontos 1x/semana, sem
+   punição se não responder. Aluno não vê carga interna nem selo. */
+function renderRecoveryCard() {
+  const r = state.recovery;
+  if (r.status !== "ready") return "";
+  if (r.current) {
+    return `<section class="card recovery-card" aria-label="Check-in da semana feito">
+      <div class="row spread"><strong>Check-in da semana ✓</strong>
+      <span class="badge green">+30 pontos</span></div>
+      <p class="small muted">Recuperação registrada. Semana que vem tem outro — constância é o que conta.</p>
+    </section>`;
+  }
+  const item = (it) => `<div class="recovery-item">
+      <span>${it.label}</span>
+      <div class="rpe recovery-scale" role="group" aria-label="${it.label} de 1 a 5">
+        ${[1,2,3,4,5].map(v => `<button type="button" data-action="recovery-item"
+          data-key="${it.key}" data-value="${v}"
+          class="${r.draft[it.key] === v ? "selected" : ""}"
+          aria-label="${it.label}: ${v} de 5">${v}</button>`).join("")}
+      </div>
+    </div>`;
+  return `<section class="card recovery-card" aria-label="Check-in da semana">
+    <div class="row spread"><strong>Check-in da semana</strong>
+    <span class="badge">+30 pontos</span></div>
+    <p class="small muted">Como tu estás te recuperando? 1 = pior, 5 = melhor. Leva 30 segundos e ajuda o Tiago a ajustar teu treino.</p>
+    ${MON_RECOVERY_ITEMS.map(item).join("")}
+    <label for="recovery-comment">Algo a contar pro Tiago? (opcional)</label>
+    <input id="recovery-comment" value="${esc(r.comment)}" placeholder="Ex.: dormi mal por causa do trabalho">
+    <button type="button" class="btn red" data-action="recovery-submit"
+      ${r.busy ? "disabled" : ""} style="margin-top:12px">${r.busy ? "Enviando..." : "Enviar check-in"}</button>
+  </section>`;
+}
+async function loadRecovery() {
+  try {
+    if (BACKEND) {
+      const {data, error} = await sb.rpc("student_get_recovery_checkin",
+        {p_access_code: state.accessCode});
+      if (error) throw error;
+      state.recovery = {status: "ready", current: data?.current || null,
+        last: data?.last || null, draft: {}, comment: "", busy: false};
+    } else {
+      const studentId = state.portal?.student?.id;
+      const monday = gamWeekMonday(gamDayKey(new Date().toISOString()));
+      const rows = (demoDb.recoveryCheckins || [])
+        .filter(c => c.student_id === studentId)
+        .sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)));
+      state.recovery = {status: "ready",
+        current: rows.find(c => c.week_start === monday) || null,
+        last: rows[0] || null, draft: {}, comment: "", busy: false};
+    }
+  } catch (_) {
+    state.recovery = {status: "error", current: null, last: null,
+      draft: {}, comment: "", busy: false};
+  }
+}
+async function submitRecovery() {
+  const r = state.recovery;
+  const missing = MON_RECOVERY_ITEMS.filter(i => !r.draft[i.key]);
+  if (missing.length) {
+    return toast(`Falta responder: ${missing.map(i => i.label.toLowerCase()).join(", ")}.`);
+  }
+  r.comment = document.querySelector("#recovery-comment")?.value.trim() || "";
+  r.busy = true; render();
+  try {
+    let first = true;
+    if (BACKEND) {
+      const {data, error} = await sb.rpc("student_submit_recovery_checkin", {
+        p_access_code: state.accessCode,
+        p_energy: r.draft.energy, p_sleep: r.draft.sleep,
+        p_soreness: r.draft.soreness, p_stress: r.draft.stress,
+        p_mood: r.draft.mood, p_comment: r.comment || null
+      });
+      if (error) throw error;
+      first = data?.first_of_week !== false;
+      state.recovery.current = data;
+    } else {
+      const monday = gamWeekMonday(gamDayKey(new Date().toISOString()));
+      demoDb.recoveryCheckins = demoDb.recoveryCheckins || [];
+      const existing = demoDb.recoveryCheckins.find(c =>
+        c.student_id === state.portal.student.id && c.week_start === monday);
+      const record = {id: existing?.id || uid(),
+        student_id: state.portal.student.id, week_start: monday,
+        ...r.draft, comment: r.comment || null,
+        created_at: new Date().toISOString()};
+      first = !existing;
+      if (existing) Object.assign(existing, record);
+      else demoDb.recoveryCheckins.push(record);
+      saveDemoDb();
+      state.recovery.current = record;
+    }
+    await loadGamification();
+    toast(first ? "Check-in enviado. +30 pontos 🎉" : "Check-in atualizado.");
+  } catch (e) {
+    toast(e.message || "Não foi possível enviar o check-in.");
+  } finally {
+    state.recovery.busy = false; render();
+  }
 }
 function gamMicrocycleKey(workout) {
   if (!workout) return "sem-microciclo";
@@ -1077,7 +1192,9 @@ function gamificationForEntry(entry) {
       .map(x => ({...x, microcycle_key: gamMicrocycleKey(workoutById[x.workout_id])})),
     assessmentDates: entryRows(entry, state.adminData.assessments || [])
       .map(a => a.assessed_on),
-    checkinDates: [],
+    checkinDates: (state.adminData.recoveryCheckins || [])
+      .filter(c => String(c.student_id) === String(entry.studentId))
+      .map(c => c.week_start),
     weeklyFrequency: entry.file?.weekly_frequency ?? null,
     activeWorkouts: (state.adminData.workouts || [])
       .filter(w => String(w.student_id) === String(entry.studentId) && w.active).length
@@ -1227,6 +1344,113 @@ function computeGamification(input = {}) {
   };
 }
 /* GAMIFICATION-END */
+
+/* MONITORING-START — funções puras (sem DOM) do monitoramento
+   (esboço aprovado 31/12/2026, opção B reps reais; testes em
+   tests/monitoramento.test.mjs). Base Scott et al. 2016: volume de
+   carga (reps reais × kg), carga interna (PSE da sessão × duração
+   em min = UA) e recuperação (check-in semanal 5 itens 1–5).
+   Selo de atenção = indicador com motivo, nunca diagnóstico:
+   carga interna da semana >20% acima da anterior E algum item do
+   check-in mais recente (semana atual ou anterior) ≤2. Aluno não
+   vê carga interna nem selo — só o check-in. */
+const MON_RECOVERY_ITEMS = [
+  {key: "energy", label: "Energia", low: "energia baixa"},
+  {key: "sleep", label: "Sono", low: "sono ruim"},
+  {key: "soreness", label: "Dor muscular", low: "muita dor muscular"},
+  {key: "stress", label: "Estresse", low: "estresse alto"},
+  {key: "mood", label: "Humor", low: "humor baixo"}
+];
+/* Reps pré-preenchidas a partir da faixa prescrita: "8-12" → 10,
+   "12" → 12, "8 a 12" → 10; sem número (tempo/AMRAP) → null. */
+function monPrescribedReps(reps) {
+  const nums = String(reps ?? "").match(/\d+/g)?.map(Number)
+    .filter(n => n > 0 && n <= 200) || [];
+  if (!nums.length) return null;
+  if (nums.length >= 2) return Math.round((nums[0] + nums[1]) / 2);
+  return nums[0];
+}
+function monRecoveryIndex(checkin) {
+  if (!checkin) return null;
+  const vals = MON_RECOVERY_ITEMS.map(i => Number(checkin[i.key]))
+    .filter(v => v >= 1 && v <= 5);
+  if (vals.length !== MON_RECOVERY_ITEMS.length) return null;
+  const avg = vals.reduce((a, b) => a + b, 0) / vals.length;
+  return Math.round(((avg - 1) / 4) * 100) / 10;
+}
+/* sessions: [{id,started_at,total_seconds,session_rpe,status}]
+   setLogs: [{session_id,load_kg,reps_done}]
+   checkins: [{week_start,energy,sleep,soreness,stress,mood,comment}]
+   now: Date (testável). Semanas seg–dom America/Sao_Paulo. */
+function computeMonitoring(input = {}) {
+  const sessions = (Array.isArray(input.sessions) ? input.sessions : [])
+    .filter(s => s && s.status === "finished" && gamDayKey(s.started_at));
+  const setLogs = Array.isArray(input.setLogs) ? input.setLogs : [];
+  const checkins = (Array.isArray(input.checkins) ? input.checkins : [])
+    .filter(c => c && /^\d{4}-\d{2}-\d{2}$/.test(String(c.week_start || "")))
+    .sort((a, b) => String(a.week_start).localeCompare(String(b.week_start)));
+  const now = input.now instanceof Date ? input.now : new Date();
+  const currentMonday = gamWeekMonday(gamDayKey(now.toISOString()));
+  const mondays = [3, 2, 1, 0].map(n => gamAddDays(currentMonday, -7 * n));
+  const sessionWeek = new Map(sessions.map(s =>
+    [s.id, gamWeekMonday(gamDayKey(s.started_at))]));
+  const weeks = mondays.map(monday => {
+    const weekSessions = sessions.filter(s => sessionWeek.get(s.id) === monday);
+    const ids = new Set(weekSessions.map(s => s.id));
+    let volumeKg = 0, setsWithReps = 0, setsTotal = 0;
+    for (const log of setLogs) {
+      if (!ids.has(log.session_id)) continue;
+      setsTotal++;
+      const reps = Number(log.reps_done), load = Number(log.load_kg);
+      if (Number.isFinite(reps) && reps >= 0 &&
+          Number.isFinite(load) && load >= 0 && log.reps_done !== null &&
+          log.reps_done !== undefined) {
+        volumeKg += reps * load;
+        setsWithReps++;
+      }
+    }
+    const internalLoad = weekSessions.reduce((sum, s) => {
+      const rpe = Number(s.session_rpe), secs = Number(s.total_seconds);
+      return Number.isFinite(rpe) && Number.isFinite(secs) && secs > 0
+        ? sum + rpe * (secs / 60) : sum;
+    }, 0);
+    const checkin = checkins.find(c => c.week_start === monday) || null;
+    return {
+      monday,
+      sessions: weekSessions.length,
+      volumeKg: Math.round(volumeKg),
+      setsWithReps, setsTotal,
+      internalLoad: Math.round(internalLoad),
+      recoveryIndex: monRecoveryIndex(checkin),
+      checkin
+    };
+  });
+  const current = weeks[3], previous = weeks[2];
+  const latestCheckin = [...checkins].reverse()
+    .find(c => c.week_start >= previous.monday) || null;
+  const lowItems = latestCheckin
+    ? MON_RECOVERY_ITEMS.filter(i => Number(latestCheckin[i.key]) <= 2)
+    : [];
+  const loadJumpPct = previous.internalLoad > 0
+    ? Math.round(((current.internalLoad - previous.internalLoad) /
+        previous.internalLoad) * 100)
+    : null;
+  const attention = Boolean(loadJumpPct !== null && loadJumpPct > 20 &&
+    lowItems.length);
+  return {
+    weeks, current, previous, currentMonday,
+    latestCheckin,
+    latestRecoveryIndex: monRecoveryIndex(latestCheckin),
+    loadJumpPct,
+    attention,
+    attentionReason: attention
+      ? `Carga interna +${loadJumpPct}% na semana e ` +
+        lowItems.map(i => i.low).join(", ") +
+        " no check-in — indicador para o Tiago avaliar, não é diagnóstico."
+      : ""
+  };
+}
+/* MONITORING-END */
 
 /* ASSESSMENTS-START — funções puras (sem DOM) da aba Avaliações,
    testadas em tests/assessments.test.mjs. O portal lê a RPC
@@ -3960,6 +4184,7 @@ function renderStudentListItems(entries) {
       f?.weekly_frequency ? `${f.weekly_frequency}x/semana` : ""
     ].filter(Boolean).join(" · ");
     const gam = gamificationForEntry(e);
+    const mon = monitoringForEntry(e);
     return `<button type="button" class="list-item ${state.selectedEntryKey === e.key ? "active" : ""}"
       data-action="select-student" data-key="${esc(e.key)}"
       aria-label="Abrir ficha de ${esc(e.name)}">
@@ -3969,6 +4194,8 @@ function renderStudentListItems(entries) {
         ${parqYes ? `<span class="badge red">PAR-Q ⚠ ${parqYes} SIM</span>` : ""}
         ${!e.file ? `<span class="badge amber">sem ficha do GEST_TE</span>` : ""}
         ${e.file && !e.hasPortal ? `<span class="badge amber">sem acesso ao app</span>` : ""}
+        ${mon?.attention ? `<span class="badge amber" title="${esc(mon.attentionReason)}">⚠ atenção</span>` : ""}
+        ${mon?.latestRecoveryIndex !== null && mon?.latestRecoveryIndex !== undefined ? `<span class="badge" title="Recuperação do check-in mais recente">recup. ${String(mon.latestRecoveryIndex).replace(".", ",")}/10</span>` : ""}
         ${gam && gam.totalWorkouts ? `<span class="badge" title="${gam.xp} pontos · ${gam.totalWorkouts} treinos · melhor sequência ${gam.bestStreak} semanas">Nv ${gam.level} ${esc(gam.title)}${gam.streak ? ` · 🔥 ${gam.streak} sem de sequência` : ""}</span>` : ""}
       </span>
       ${meta ? `<span class="list-item-meta">${esc(meta)}</span>` : ""}
@@ -4468,11 +4695,11 @@ function renderTreinoTab(entry) {
           <span class="badge">PSE ${s.session_rpe ?? "—"}</span>
           <span class="badge">${logs.length} séries</span></summary>
         ${s.comment ? `<p><strong>Comentário:</strong> ${esc(s.comment)}</p>` : ""}
-        <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead><tbody>
+        <div class="table-wrap"><table><thead><tr><th>Exercício</th><th>Série</th><th>Reps</th><th>Carga</th><th>Tempo</th><th>PSE</th></tr></thead><tbody>
         ${logs.sort((a, b) => a.set_number - b.set_number).map((l) => {
           const we = d.workoutExercises.find((x) => x.id === l.workout_exercise_id);
           const ex = we ? exerciseById[we.exercise_id] : null;
-          return `<tr><td>${esc(ex?.name || "Exercício")}</td><td>${l.set_number}</td><td>${l.load_kg ?? "—"} kg</td><td>${fmtTime(l.duration_seconds || 0)}</td><td>${l.rpe ?? "—"}</td></tr>`;
+          return `<tr><td>${esc(ex?.name || "Exercício")}</td><td>${l.set_number}</td><td>${l.reps_done ?? "—"}</td><td>${l.load_kg ?? "—"} kg</td><td>${fmtTime(l.duration_seconds || 0)}</td><td>${l.rpe ?? "—"}</td></tr>`;
         }).join("")}
         </tbody></table></div>
       </details>`;
@@ -5023,6 +5250,86 @@ function renderFinanceiro() {
   </section>`;
 }
 
+
+/* Monitoramento por aluno com os dados já carregados no painel
+   (volume exato, carga interna, recuperação, selo de atenção). */
+function monitoringForEntry(entry) {
+  if (!entry?.studentId || !state.adminData) return null;
+  const sessions = (state.adminData.sessions || [])
+    .filter(x => String(x.student_id) === String(entry.studentId));
+  const ids = new Set(sessions.map(x => x.id));
+  return computeMonitoring({
+    sessions,
+    setLogs: (state.adminData.setLogs || [])
+      .filter(l => ids.has(l.session_id)),
+    checkins: (state.adminData.recoveryCheckins || [])
+      .filter(c => String(c.student_id) === String(entry.studentId))
+  });
+}
+function fmtTonnes(kg) {
+  return kg >= 1000
+    ? `${(kg / 1000).toLocaleString("pt-BR", {maximumFractionDigits: 1})} t`
+    : `${kg.toLocaleString("pt-BR")} kg`;
+}
+function renderMonitoringTab(entry) {
+  const m = monitoringForEntry(entry);
+  if (!m) {
+    return `<section aria-label="Monitoramento"><h3>Monitoramento</h3>
+      <p class="muted">Sem acesso ao app ainda — o monitoramento nasce das
+      sessões registradas pelo aluno no Treino TE.</p></section>`;
+  }
+  const maxInternal = Math.max(1, ...m.weeks.map(w => w.internalLoad));
+  const weekLabel = (monday) => {
+    const [y, mo, d] = monday.split("-");
+    return `${d}/${mo}`;
+  };
+  const bars = m.weeks.map(w => `<div class="mon-bar-col">
+      <span class="mon-bar-value">${w.internalLoad || "—"}</span>
+      <div class="mon-bar-track"><div class="mon-bar ${w.monday === m.currentMonday ? "current" : ""}"
+        style="height:${Math.round(w.internalLoad / maxInternal * 100)}%"></div></div>
+      <span class="mon-bar-label">sem ${weekLabel(w.monday)}</span>
+      <span class="small muted">${fmtTonnes(w.volumeKg)}</span>
+    </div>`).join("");
+  const history = [...(state.adminData.recoveryCheckins || [])]
+    .filter(c => String(c.student_id) === String(entry.studentId))
+    .sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)))
+    .slice(0, 8);
+  return `<section aria-label="Monitoramento de carga e recuperação">
+    <h3>Monitoramento</h3>
+    <p class="small muted">Volume de carga (reps reais × kg), carga interna
+    (PSE da sessão × duração, em UA) e recuperação do check-in semanal.
+    Indicadores para a tua decisão — nunca diagnóstico, nada muda sozinho.</p>
+    ${m.attention ? `<div class="file-alert mon-attention" role="alert">
+      ⚠ <strong>Atenção:</strong> ${esc(m.attentionReason)}</div>` : ""}
+    <div class="grid three mon-cards">
+      <div class="card"><strong>Volume da semana</strong>
+        <div class="clock">${fmtTonnes(m.current.volumeKg)}</div>
+        <span class="small muted">${m.current.setsWithReps}/${m.current.setsTotal} séries com reps reais</span></div>
+      <div class="card"><strong>Carga interna da semana</strong>
+        <div class="clock">${m.current.internalLoad} UA</div>
+        <span class="small muted">${m.loadJumpPct === null ? "sem semana anterior comparável"
+          : `${m.loadJumpPct >= 0 ? "+" : ""}${m.loadJumpPct}% vs semana anterior`}</span></div>
+      <div class="card"><strong>Recuperação</strong>
+        <div class="clock">${m.latestRecoveryIndex === null ? "—" : `${String(m.latestRecoveryIndex).replace(".", ",")}/10`}</div>
+        <span class="small muted">${m.latestCheckin
+          ? `check-in da semana de ${weekLabel(m.latestCheckin.week_start)}`
+          : "sem check-in recente"}</span></div>
+    </div>
+    <h4>Carga interna — últimas 4 semanas (UA) e volume abaixo</h4>
+    <div class="mon-chart" role="img" aria-label="Gráfico de carga interna das últimas 4 semanas">${bars}</div>
+    <h4>Check-ins de recuperação</h4>
+    ${history.length ? `<div class="table-wrap"><table>
+      <thead><tr><th>Semana</th><th>Energia</th><th>Sono</th><th>Dor</th>
+      <th>Estresse</th><th>Humor</th><th>Índice</th><th>Comentário</th></tr></thead>
+      <tbody>${history.map(c => `<tr><td>${weekLabel(c.week_start)}</td>
+        <td>${c.energy}</td><td>${c.sleep}</td><td>${c.soreness}</td>
+        <td>${c.stress}</td><td>${c.mood}</td>
+        <td>${String(monRecoveryIndex(c) ?? "—").replace(".", ",")}</td>
+        <td>${esc(c.comment || "")}</td></tr>`).join("")}</tbody></table></div>`
+      : `<p class="muted small">Nenhum check-in ainda. O aluno responde na home do app, 1x por semana, valendo +30 pontos.</p>`}
+  </section>`;
+}
+
 function renderAdmin() {
   if (!adminLoggedIn()) {
     return `
@@ -5144,11 +5451,12 @@ function renderAdmin() {
         ${fileNoticeHtml()}
         <div class="tabs ficha-tabs" role="tablist" aria-label="Ficha do aluno">
           ${tabBtn("cadastro", "Cadastro")}${tabBtn("anamnese", "Anamnese")}
-          ${tabBtn("avaliacoes", "Avaliações")}${tabBtn("treino", "Treino")}
+          ${tabBtn("avaliacoes", "Avaliações")}${tabBtn("treino", "Treino")}${tabBtn("monitoramento", "Monitoramento")}
         </div>
         ${tab === "cadastro" ? renderCadastroTab(entry)
           : tab === "anamnese" ? renderAnamneseTab(entry)
           : tab === "avaliacoes" ? renderAdminAssessmentsTab(entry)
+          : tab === "monitoramento" ? renderMonitoringTab(entry)
           : renderTreinoTab(entry)}
       </section>` : `<section class="card"><h2>Nenhum aluno</h2>
         <p>Crie o primeiro aluno na lista ao lado ou sincronize as fichas do GEST_TE.</p></section>`}
@@ -5187,7 +5495,8 @@ async function loadAdminData() {
       assessments: demoDb.assessments || [],
       assessmentReports: demoDb.assessmentReports || [],
       assessmentPhotos: demoDb.assessmentPhotos || [],
-      formSubmissions: demoDb.formSubmissions || []
+      formSubmissions: demoDb.formSubmissions || [],
+      recoveryCheckins: demoDb.recoveryCheckins || []
     };
     return;
   }
@@ -5196,8 +5505,7 @@ async function loadAdminData() {
     sb.from("exercises").select("id,name,muscle_group,gif_url,video_url").order("muscle_group").order("name"),
     sb.from("workouts").select("id,student_id,name,title,active,sort_order,microcycle_name,microcycle_starts_on,microcycle_ends_on,objective,warmup,cardio_weekly_minutes,mobility").order("sort_order"),
     sb.from("workout_exercises").select("id,workout_id,exercise_id,sets,reps,prescribed_load_kg,rest_seconds,sort_order,notes,biset_group").order("sort_order"),
-    sb.from("sessions").select("id,student_id,workout_id,started_at,ended_at,total_seconds,session_rpe,comment,status").order("started_at",{ascending:false}),
-    sb.from("set_logs").select("id,session_id,workout_exercise_id,set_number,load_kg,duration_seconds,rpe,completed_at")
+    sb.from("sessions").select("id,student_id,workout_id,started_at,ended_at,total_seconds,session_rpe,comment,status").order("started_at",{ascending:false})
   ];
   /* Ficha (student_files) e avaliações: leitura tolerante. Se a tabela
      ainda não foi criada/sincronizada, o painel continua funcionando
@@ -5215,7 +5523,22 @@ async function loadAdminData() {
   ]);
   const failed = results.find(r=>r.error);
   if (failed) throw new Error(failed.error.message);
-  const [students,exercises,workouts,workoutExercises,sessions,setLogs] = results.map(r=>r.data || []);
+  const [students,exercises,workouts,workoutExercises,sessions] = results.map(r=>r.data || []);
+  /* Monitoramento (migração 30): reps_done e recovery_checkins são
+     tolerantes — sem a migração, painel funciona e volume fica sem
+     reps reais até ela rodar. */
+  let setLogsResult = await sb.from("set_logs")
+    .select("id,session_id,workout_exercise_id,set_number,load_kg,duration_seconds,rpe,reps_done,completed_at");
+  if (setLogsResult.error) {
+    setLogsResult = await sb.from("set_logs")
+      .select("id,session_id,workout_exercise_id,set_number,load_kg,duration_seconds,rpe,completed_at");
+  }
+  if (setLogsResult.error) throw new Error(setLogsResult.error.message);
+  const setLogs = setLogsResult.data || [];
+  const recoveryResult = await sb.from("recovery_checkins")
+    .select("id,student_id,week_start,energy,sleep,soreness,stress,mood,comment,created_at")
+    .order("week_start",{ascending:false});
+  const recoveryCheckins = recoveryResult.error ? [] : (recoveryResult.data || []);
   const [studentFiles,assessments,assessmentReports,assessmentPhotos,formSubmissions,monthlyCharges] =
     fileResults.map(r=>r.error ? [] : (r.data || []));
   state.formError = fileResults[4]?.error
@@ -5224,7 +5547,7 @@ async function loadAdminData() {
   state.adminFilesError = fileResults[0].error
     ? "As fichas do GEST_TE (student_files) ainda não estão disponíveis no Supabase: lista, código, treino e sessões funcionam; cadastro/anamnese liberam depois da sincronização."
     : "";
-  state.adminData = {students,exercises,workouts,workoutExercises,sessions,setLogs,
+  state.adminData = {students,exercises,workouts,workoutExercises,sessions,setLogs,recoveryCheckins,
     studentFiles,assessments,assessmentReports,assessmentPhotos,monthlyCharges,formSubmissions,
     monthlyChargesError: fileResults[5]?.error
       ? "O financeiro (monthly_charges) ainda não está disponível no Supabase: rode a migração 09 e o sync 10 para liberar."
@@ -5262,8 +5585,10 @@ async function studentLogin() {
     state.studentTab = "treino";
     state.assessments = {status: "idle", data: null, error: ""};
     state.gamification = {status: "idle", data: null};
+    state.recovery = {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false};
     state.assessmentMetric = "weight";
     await loadGamification();
+    await loadRecovery();
     restoreCurrentSession();
     toast(`Bem-vindo, ${state.portal.student.name}.`);
   } catch (e) {
@@ -5331,6 +5656,7 @@ async function persistSet(weId, setNumber) {
       p_load_kg:load,
       p_duration_seconds:st.duration_seconds,
       p_rpe:st.rpe,
+      p_reps_done:st.reps_done ?? null,
       p_completed_at:new Date().toISOString()
     });
     if (error) throw error;
@@ -5340,7 +5666,7 @@ async function persistSet(weId, setNumber) {
     const record = {
       id:existing?.id || uid(),session_id:state.session.id,workout_exercise_id:weId,
       set_number:setNumber,load_kg:load,duration_seconds:st.duration_seconds,
-      rpe:st.rpe,completed_at:new Date().toISOString()
+      rpe:st.rpe,reps_done:st.reps_done ?? null,completed_at:new Date().toISOString()
     };
     if (existing) Object.assign(existing,record); else demoDb.setLogs.push(record);
     saveDemoDb();
@@ -5498,7 +5824,7 @@ async function finishSession() {
       for (let n=1;n<=ex.sets;n++) {
         const st = getSetState(ex.id,n);
         if (st.status === "done") rows.push({
-          exercise:ex.name,set:n,load:num(state.session.loads[ex.id]),
+          exercise:ex.name,set:n,reps:st.reps_done ?? null,load:num(state.session.loads[ex.id]),
           duration:st.duration_seconds || 0,rpe:st.rpe
         });
       }
@@ -6233,7 +6559,7 @@ document.addEventListener("click", async (event) => {
       const st = getSetState(ex.id,n);
       const duration = Math.max(0, Math.round((Date.now() - st.startedAtEpoch) / 1000));
       state.session.sets[setKey(ex.id,n)] = {...st,status:"done",duration_seconds:duration,rpe:null};
-      state.session.pendingRpe = {weId:ex.id,setNumber:n,exerciseName:ex.name};
+      state.session.pendingRpe = {weId:ex.id,setNumber:n,exerciseName:ex.name,reps:monPrescribedReps(ex.reps)};
       /* Fora de bloco, fluxo atual: o descanso começa ao concluir.
          No bloco (bi/tri/superset/circuito) o intervalo só começa depois
          da PSE, junto com a ida automática ao próximo exercício dele
@@ -6259,7 +6585,7 @@ document.addEventListener("click", async (event) => {
       const n = Number(el.dataset.set);
       if (!ex || getSetState(el.dataset.we,n).status !== "done")
         return toast("Essa série não está concluída.");
-      state.session.pendingRpe = {weId:ex.id,setNumber:n,exerciseName:ex.name,adjusting:true};
+      state.session.pendingRpe = {weId:ex.id,setNumber:n,exerciseName:ex.name,adjusting:true,reps:getSetState(ex.id,n).reps_done ?? monPrescribedReps(ex.reps)};
       saveCurrentSession(); render();
     }
     else if (action === "close-rpe") {
@@ -6287,7 +6613,10 @@ document.addEventListener("click", async (event) => {
       const weId = el.dataset.we, n = Number(el.dataset.set);
       const st = getSetState(weId,n);
       const adjusting = Boolean(state.session.pendingRpe?.adjusting);
-      state.session.sets[setKey(weId,n)] = {...st,rpe:Number(el.dataset.value)};
+      const repsRaw = document.querySelector("#set-reps")?.value ?? "";
+      const repsDone = repsRaw === "" ? null
+        : Math.min(200, Math.max(0, Math.round(Number(repsRaw) || 0)));
+      state.session.sets[setKey(weId,n)] = {...st,rpe:Number(el.dataset.value),reps_done:repsDone};
       state.session.pendingRpe = null;
       /* Fluxo automático do bloco (bi/tri/superset/circuito): classificada
          a PSE, a tela vai sozinha ao próximo exercício do bloco (ou ao
@@ -6332,6 +6661,20 @@ document.addEventListener("click", async (event) => {
       }
       if (st.status === "done") await persistSet(weId,n);
       toast(message);
+    }
+    else if (action === "recovery-item") {
+      state.recovery.draft[el.dataset.key] = Number(el.dataset.value);
+      state.recovery.comment =
+        document.querySelector("#recovery-comment")?.value || "";
+      render();
+    }
+    else if (action === "recovery-submit") await submitRecovery();
+    else if (action === "reps-step") {
+      const input = document.querySelector("#set-reps");
+      if (input) {
+        const cur = Number(input.value) || 0;
+        input.value = Math.min(200, Math.max(0, cur + Number(el.dataset.step || 0)));
+      }
     }
     else if (action === "session-rpe") {
       if (!state.session) return toast("Inicie uma série primeiro.");
