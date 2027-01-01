@@ -367,6 +367,7 @@ const state = {
   exerciseGroupFilter: "TODOS",
   libraryExerciseId: null,
   generatedCode: "",
+  viewedCode: null,
   busy: false,
   /* Ficha do aluno no painel (Fase 1 "ver e editar no app"): lista com
      busca/filtro, abas Cadastro|Anamnese|Avaliações|Treino, rascunhos
@@ -5121,7 +5122,7 @@ async function formApprove(mode) {
     state.formLinkGestId = null;
     await loadAdminData();
     state.formNotice = {kind: "ok", text: mode === "novo"
-      ? `Ficha criada. Código do Treino TE do aluno: ${data.access_code} — entregue e guarde agora, ele não fica visível depois.`
+      ? `Ficha criada. Código do Treino TE do aluno: ${data.access_code} — entregue ao aluno; ele fica visível no painel em “Ver código de acesso do aluno”.`
       : "Formulário vinculado: só os campos marcados entraram na ficha."};
     render();
   } catch (e) {
@@ -5342,7 +5343,8 @@ function renderAdmin() {
         <label for="admin-email">E-mail</label><input id="admin-email" type="email" autocomplete="email" value="${esc(state.adminEmail)}">
         <label for="admin-password">Senha</label><input id="admin-password" type="password" autocomplete="current-password">
         <p class="muted small">Use o usuário criado no Supabase Auth e cadastrado na tabela admins.</p>
-        <button class="btn red" data-action="admin-login">Entrar</button>`
+        <button class="btn red" data-action="admin-login">Entrar</button>
+        <button type="button" class="btn ghost" data-action="admin-forgot" style="margin-top:8px">Esqueci minha senha</button>`
       : `
         <p>Sem backend conectado, o painel usa os dados locais de demonstração, incluindo sessões registradas neste navegador.</p>
         <button class="btn red" data-action="admin-demo-login">Abrir painel de demonstração</button>`}
@@ -5446,8 +5448,15 @@ function renderAdmin() {
             <button type="button" class="btn ghost small" data-action="admin-tab" data-tab="treino">Editar treino</button>
           </div>
         </div>
-        ${entry.hasPortal ? `<p class="small muted">Gerar novo código invalida o anterior imediatamente.</p>` : ""}
-        ${state.generatedCode ? `<p><strong>Código gerado — entregue ao aluno e guarde agora:</strong></p><div class="codebox">${esc(state.generatedCode)}</div><p class="small muted">Ele não fica visível depois; se perder, gere outro.</p>` : ""}
+        ${entry.hasPortal ? `<p class="small muted">Gerar novo código invalida o anterior imediatamente.</p>
+        <div class="row" style="gap:8px;margin:8px 0">
+          <button type="button" class="btn ghost small" data-action="view-code" data-id="${entry.studentId}">Ver código de acesso do aluno</button>
+          ${state.viewedCode?.studentId === entry.studentId && state.viewedCode.code ? `<button type="button" class="btn light small" data-action="copy-code">Copiar código</button>` : ""}
+        </div>
+        ${state.viewedCode?.studentId === entry.studentId ? (state.viewedCode.code
+          ? `<div class="codebox">${esc(state.viewedCode.code)}</div><p class="small muted">Código atual do aluno — visível só neste painel.</p>`
+          : `<p class="small" role="status">Este código foi gerado antes de ficar guardado no painel e não dá para recuperar (ele era salvo só como hash). Gere um novo código: o novo fica visível aqui sempre que você precisar. Atenção: gerar novo invalida o atual, então envie o novo ao aluno.</p>`) : ""}` : ""}
+        ${state.generatedCode ? `<p><strong>Código gerado — entregue ao aluno:</strong></p><div class="codebox">${esc(state.generatedCode)}</div><p class="small muted">Ele fica guardado e visível neste painel em “Ver código de acesso do aluno”.</p>` : ""}
         ${fileNoticeHtml()}
         <div class="tabs ficha-tabs" role="tablist" aria-label="Ficha do aluno">
           ${tabBtn("cadastro", "Cadastro")}${tabBtn("anamnese", "Anamnese")}
@@ -5864,6 +5873,37 @@ async function adminLogin() {
   state.adminUser = data.user;
   try { await refreshAdmin("Painel carregado."); }
   catch (e) { toast(`Login ok, mas sem acesso admin: ${e.message}`); }
+}
+
+async function adminForgotPassword() {
+  const email = $("#admin-email")?.value.trim() || "";
+  if (!email) { toast("Digite seu e-mail no campo acima e toque em Esqueci minha senha."); $("#admin-email")?.focus(); return; }
+  state.adminEmail = email;
+  const {error} = await sb.auth.resetPasswordForEmail(email, {
+    redirectTo: location.origin + location.pathname
+  });
+  state.adminNotice = error
+    ? "Não consegui enviar agora. Confira o e-mail e tente de novo em alguns minutos."
+    : "Se este e-mail estiver cadastrado, enviamos um link para definir uma nova senha. Abra o e-mail mais recente e toque no link.";
+  render();
+}
+
+async function viewStudentCode(studentId) {
+  try {
+    if (BACKEND) {
+      const {data, error} = await sb.rpc("admin_get_student_access_code", {p_student_id: studentId});
+      if (error) throw error;
+      state.viewedCode = {studentId, code: data || ""};
+    } else {
+      const st = demoDb.students.find(x => x.id === studentId);
+      state.viewedCode = {studentId, code: st?.access_code || ""};
+    }
+    render();
+  } catch (e) {
+    toast(/admin_get_student_access_code|function/i.test(e.message || "")
+      ? "Falta ativar no Supabase (migração 31) para ver os códigos guardados."
+      : (e.message || "Erro ao buscar o código."));
+  }
 }
 
 async function createStudent() {
@@ -6695,6 +6735,12 @@ document.addEventListener("click", async (event) => {
     }
     else if (action === "recovery-save") await submitRecoveryPassword();
     else if (action === "admin-login" || action === "admin-demo-login") await adminLogin();
+    else if (action === "admin-forgot") await adminForgotPassword();
+    else if (action === "view-code") await viewStudentCode(el.dataset.id);
+    else if (action === "copy-code") {
+      try { await navigator.clipboard.writeText(state.viewedCode?.code || ""); toast("Código copiado."); }
+      catch { toast("Não consegui copiar; selecione o código na tela."); }
+    }
     else if (action === "admin-logout") {
       if (BACKEND) await sb.auth.signOut();
       state.adminUser = null; state.adminDemo = false; state.adminData = null;
@@ -6704,7 +6750,7 @@ document.addEventListener("click", async (event) => {
     }
     else if (action === "select-student") {
       state.selectedEntryKey = el.dataset.key;
-      state.selectedAdminWorkoutId = null; state.generatedCode = "";
+      state.selectedAdminWorkoutId = null; state.generatedCode = ""; state.viewedCode = null;
       state.fileNotice = null; state.draftKey = null;
       if (state.adminTab === "treino") state.adminTab = "cadastro";
       render();
