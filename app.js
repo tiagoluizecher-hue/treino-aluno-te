@@ -5536,6 +5536,21 @@ function prescDoseLine(it) {
     ` • ${load}${rir ? ` • RIR ${esc(rir)}` : ""}` +
     `${String(it.biset_group ?? "").trim() !== "" ? ` • bloco ${esc(it.biset_group)}` : ""}`;
 }
+/* Tab entre campos da dose (02/01/2027): digitar/Tab só atualiza o
+   rascunho e a linha da dose no lugar, sem render() — recriar a tela
+   destruía o campo seguinte e o foco se perdia. Salvar no banco só
+   no "Aprovar e salvar" (prescApprove). */
+function prescSyncDoseUi(it) {
+  const card = document.querySelector(
+    `[data-presc-card="${CSS.escape(String(it.key))}"]`);
+  const dose = card?.querySelector(".presc-dose");
+  if (dose) dose.innerHTML = prescDoseLine(it);
+  const status = document.querySelector(".presc-dirty-status");
+  if (status) status.textContent =
+    "Rascunho com alterações — aluno ainda não vê.";
+  const discard = document.querySelector('[data-action="presc-discard"]');
+  if (discard) discard.disabled = false;
+}
 function prescSwapListHtml(it) {
   const d = state.adminData;
   const current = prescExercise(it.exercise_id);
@@ -5668,7 +5683,7 @@ function renderPrescrever() {
       value="${esc(state.prescAddSearch)}">
     <div id="presc-add-list" class="library-list">${prescAddListHtml()}</div>
     <div class="presc-footer">
-      <span class="small muted">${draft.dirty
+      <span class="small muted presc-dirty-status">${draft.dirty
         ? "Rascunho com alterações — aluno ainda não vê."
         : "Sem alterações pendentes."}</span>
       <span class="row">
@@ -7495,10 +7510,12 @@ document.addEventListener("change", async (event) => {
       state.prescEditingKey = null; render();
     }
     else if (el.matches("[data-presc-field]")) {
+      /* Sem render(): Tab precisa cair no próximo campo. O valor já
+         entrou no rascunho pelo "input"; aqui só sincroniza a dose. */
       const it = state.prescDraft?.items
         .find((x) => x.key === el.dataset.key);
       if (it) { it[el.dataset.prescField] = el.value;
-        state.prescDraft.dirty = true; render(); }
+        state.prescDraft.dirty = true; prescSyncDoseUi(it); }
     }
     else     if (el.id === "form-link-student") {
       state.formLinkGestId = el.value || null; state.formChecked = null; render();
@@ -7562,7 +7579,7 @@ document.addEventListener("input", (event) => {
   if (el.matches?.("[data-presc-field]")) {
     const it = state.prescDraft?.items.find((x) => x.key === el.dataset.key);
     if (it) { it[el.dataset.prescField] = el.value;
-      state.prescDraft.dirty = true; }
+      state.prescDraft.dirty = true; prescSyncDoseUi(it); }
   }
   else if (el.id === "presc-add-search") {
     state.prescAddSearch = el.value;
