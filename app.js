@@ -669,9 +669,10 @@ const state = {
   /* Gamificação MVP: XP/nível/sequência calculados na leitura; se a RPC
      ainda não existe (migração 24), fica null e nada aparece. */
   gamification: {status: "idle", data: null},
-  /* Check-in semanal de recuperação (monitoramento 31/12): card na
-     home, +30 pontos 1x/semana; aluno não vê carga interna/selo. */
-  recovery: {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false},
+  /* Check-in de recuperação em pop-up (02/01/2027): a partir da
+     segunda semana, a cada 7 dias, +30 pontos; aluno não vê carga
+     interna/selo. */
+  recovery: {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false, snoozeDay: ""},
   assessmentMetric: "weight",
   restEndsAt: null,
   restTotal: 0,
@@ -1180,7 +1181,8 @@ function renderStudent() {
     ${renderRecoveryCard()}
     <section class="card"><h2>Ainda não há treino ativo para você</h2>
       <p>Fale com o Tiago. Tuas avaliações, quando houver, ficam na aba Avaliações.</p>
-    </section>`;
+    </section>
+    ${renderRecoveryPopup()}`;
   }
   state.selectedWorkoutId = workout.id;
   const totalSets = workout.exercises.reduce((a,e) => a + Number(e.sets || 0), 0);
@@ -1198,6 +1200,7 @@ function renderStudent() {
   ${renderStudentMainTabs()}
   ${renderGamificationCard()}
   ${renderRecoveryCard()}
+  <div class="student-workout-sticky">
   <div class="row spread student-workout-row">
     <div class="tabs student-workout-tabs" role="tablist" aria-label="Treinos do microciclo">
       ${state.portal.workouts.map(w => `<button class="tab ${w.id === workout.id ? "active" : ""}" data-action="select-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}
@@ -1211,6 +1214,7 @@ function renderStudent() {
 
   <div class="workout-progress-sticky" aria-label="Progresso do treino">
     <div class="progress" role="progressbar" aria-label="${doneSets} de ${totalSets} séries feitas" aria-valuemin="0" aria-valuemax="${totalSets}" aria-valuenow="${doneSets}"><div style="width:${totalSets ? doneSets/totalSets*100 : 0}%"></div></div>
+  </div>
   </div>
 
   ${renderWorkoutGuide(workout)}
@@ -1234,7 +1238,8 @@ function renderStudent() {
     <p class="muted small">${BACKEND ? "Ao finalizar, tempos, cargas, PSE e comentário são gravados no banco e aparecem no painel do Tiago." : "Na demonstração, o registro fica salvo neste navegador e aparece no painel do Tiago em modo demonstração."}</p>
   </section>
   ${state.summary ? renderSummary(state.summary) : ""}
-  ${renderSetRpeModal()}`;
+  ${renderSetRpeModal()}
+  ${renderRecoveryPopup()}`;
 }
 
 /* Botão de vídeo discreto: pequeno, sem vermelho em destaque, integrado
@@ -1438,19 +1443,44 @@ async function loadGamification() {
   return state.gamification.data;
 }
 
-/* Card de check-in semanal de recuperação (monitoramento 31/12):
-   5 itens 1–5 (1 = pior, 5 = melhor), +30 pontos 1x/semana, sem
-   punição se não responder. Aluno não vê carga interna nem selo. */
+/* Check-in de recuperação em pop-up (aprovado 02/01/2027): aparece só
+   a partir da segunda semana de treino e depois a cada 7 dias da última
+   resposta (recoveryCheckinDue), para avaliar a recuperação. 5 itens
+   1–5 (1 = pior, 5 = melhor), +30 pontos por resposta, "Responder
+   depois" adia para o dia seguinte. Fora do pop-up fica só o selo
+   compacto de feito quando a semana já foi respondida. Aluno não vê
+   carga interna nem selo de atenção. */
+function recoveryAnchorDay() {
+  const candidates = [state.gamification.data?.firstSessionDay,
+    ...(state.portal?.workouts || []).map(w =>
+      String(w.microcycle_starts_on || "").slice(0, 10))]
+    .filter(d => /^\d{4}-\d{2}-\d{2}$/.test(String(d || ""))).sort();
+  return candidates[0] || null;
+}
+function recoveryPopupDue() {
+  const r = state.recovery;
+  if (!r || r.status !== "ready" || state.session?.pendingRpe) return false;
+  const lastDay = r.last?.created_at ? gamDayKey(r.last.created_at)
+    : String(r.last?.week_start || "").slice(0, 10) || null;
+  return recoveryCheckinDue({
+    anchorDay: recoveryAnchorDay(),
+    todayKey: gamDayKey(new Date().toISOString()),
+    lastCheckinDay: lastDay,
+    snoozedUntilDay: r.snoozeDay || null
+  });
+}
 function renderRecoveryCard() {
   const r = state.recovery;
-  if (r.status !== "ready") return "";
-  if (r.current) {
-    return `<section class="card recovery-card" aria-label="Check-in da semana feito">
-      <div class="row spread"><strong>Check-in da semana ✓</strong>
-      <span class="badge green">+30 pontos</span></div>
-      <p class="small muted">Recuperação registrada. Semana que vem tem outro — constância é o que conta.</p>
-    </section>`;
-  }
+  if (!r || r.status !== "ready" || !r.current) return "";
+  return `<section class="card recovery-card" aria-label="Check-in da semana feito">
+    <div class="row spread"><strong>Check-in da semana ✓</strong>
+    <span class="badge green">+30 pontos</span></div>
+    <p class="small muted">Recuperação registrada. O próximo pop-up vem em 7 dias — constância é o que conta.</p>
+  </section>`;
+}
+function renderRecoveryPopup() {
+  const r = state.recovery;
+  if (!recoveryPopupDue()) return "";
   const item = (it) => `<div class="recovery-item">
       <span>${it.label}</span>
       <div class="rpe recovery-scale" role="group" aria-label="${it.label} de 1 a 5">
@@ -1460,16 +1490,24 @@ function renderRecoveryCard() {
           aria-label="${it.label}: ${v} de 5">${v}</button>`).join("")}
       </div>
     </div>`;
-  return `<section class="card recovery-card" aria-label="Check-in da semana">
-    <div class="row spread"><strong>Check-in da semana</strong>
-    <span class="badge">+30 pontos</span></div>
-    <p class="small muted">Como tu estás te recuperando? 1 = pior, 5 = melhor. Leva 30 segundos e ajuda o Tiago a ajustar teu treino.</p>
-    ${MON_RECOVERY_ITEMS.map(item).join("")}
-    <label for="recovery-comment">Algo a contar pro Tiago? (opcional)</label>
-    <input id="recovery-comment" value="${esc(r.comment)}" placeholder="Ex.: dormi mal por causa do trabalho">
-    <button type="button" class="btn red" data-action="recovery-submit"
-      ${r.busy ? "disabled" : ""} style="margin-top:12px">${r.busy ? "Enviando..." : "Enviar check-in"}</button>
-  </section>`;
+  return `<div class="modal-back recovery-back" role="dialog" aria-modal="true" aria-labelledby="recovery-title">
+    <div class="modal recovery-modal">
+      <div class="row spread"><span class="badge red">Check-in da semana</span>
+      <span class="badge">+30 pontos</span></div>
+      <h2 id="recovery-title">Como está sua recuperação?</h2>
+      <p class="small muted">1 = pior, 5 = melhor. Leva 30 segundos e ajuda o Tiago a ajustar teu treino.</p>
+      ${MON_RECOVERY_ITEMS.map(item).join("")}
+      <label for="recovery-comment">Algo a contar pro Tiago? (opcional)</label>
+      <input id="recovery-comment" value="${esc(r.comment)}" placeholder="Ex.: dormi mal por causa do trabalho">
+      <button type="button" class="btn red recovery-submit" data-action="recovery-submit"
+        ${r.busy ? "disabled" : ""}>${r.busy ? "Enviando..." : "Enviar check-in +30 pts"}</button>
+      <button type="button" class="btn ghost recovery-postpone" data-action="recovery-postpone"
+        ${r.busy ? "disabled" : ""}>Responder depois</button>
+    </div>
+  </div>`;
+}
+function recoverySnoozeKey() {
+  return `te_recovery_snooze_${state.portal?.student?.id || "aluno"}`;
 }
 async function loadRecovery() {
   try {
@@ -1478,7 +1516,8 @@ async function loadRecovery() {
         {p_access_code: state.accessCode});
       if (error) throw error;
       state.recovery = {status: "ready", current: data?.current || null,
-        last: data?.last || null, draft: {}, comment: "", busy: false};
+        last: data?.last || null, draft: {}, comment: "", busy: false,
+        snoozeDay: localStorage.getItem(recoverySnoozeKey()) || ""};
     } else {
       const studentId = state.portal?.student?.id;
       const monday = gamWeekMonday(gamDayKey(new Date().toISOString()));
@@ -1487,11 +1526,12 @@ async function loadRecovery() {
         .sort((a, b) => String(b.week_start).localeCompare(String(a.week_start)));
       state.recovery = {status: "ready",
         current: rows.find(c => c.week_start === monday) || null,
-        last: rows[0] || null, draft: {}, comment: "", busy: false};
+        last: rows[0] || null, draft: {}, comment: "", busy: false,
+        snoozeDay: localStorage.getItem(recoverySnoozeKey()) || ""};
     }
   } catch (_) {
     state.recovery = {status: "error", current: null, last: null,
-      draft: {}, comment: "", busy: false};
+      draft: {}, comment: "", busy: false, snoozeDay: ""};
   }
 }
 async function submitRecovery() {
@@ -1529,6 +1569,9 @@ async function submitRecovery() {
       saveDemoDb();
       state.recovery.current = record;
     }
+    state.recovery.last = state.recovery.current;
+    state.recovery.snoozeDay = "";
+    try { localStorage.removeItem(recoverySnoozeKey()); } catch (_) {}
     await loadGamification();
     toast(first ? "Check-in enviado. +30 pontos 🎉" : "Check-in atualizado.");
   } catch (e) {
@@ -1661,6 +1704,11 @@ function computeGamification(input = {}) {
         .map(([monday]) => monday).sort()
     : [];
 
+  /* Primeiro treino finalizado (qualquer duração): âncora da segunda
+     semana para o pop-up de check-in de recuperação. */
+  const firstSessionDay = sessions
+    .filter(s => s && s.status === "finished" && gamDayKey(s.started_at))
+    .map(s => gamDayKey(s.started_at)).sort()[0] || null;
   const todayKey = gamDayKey((input.now || new Date()).toISOString());
   const currentMonday = gamWeekMonday(todayKey);
   let seq = 0, bestStreak = 0, run = 0, prev = null;
@@ -1700,7 +1748,7 @@ function computeGamification(input = {}) {
     streak: seq, bestStreak,
     currentWeekDays: currentWeekSet.size,
     currentWeekDayKeys: [...currentWeekSet].sort(),
-    currentMonday, todayKey,
+    currentMonday, todayKey, firstSessionDay,
     weekClosedNow: closedWeeks.includes(currentMonday)
   };
 }
@@ -1810,6 +1858,26 @@ function computeMonitoring(input = {}) {
         " no check-in — indicador para o Tiago avaliar, não é diagnóstico."
       : ""
   };
+}
+/* Pop-up de check-in (aprovado 02/01/2027): só a partir da segunda
+   semana de treino (âncora + 7 dias) e depois a cada 7 dias da última
+   resposta. "Responder depois" adia para o dia seguinte (snooze), sem
+   repetir a cada abertura no mesmo dia. Dias civis YYYY-MM-DD
+   (America/Sao_Paulo); comparação lexicográfica vale para ISO. */
+function recoveryCheckinDue(input = {}) {
+  const anchor = /^\d{4}-\d{2}-\d{2}$/.test(String(input.anchorDay || ""))
+    ? input.anchorDay : null;
+  const today = /^\d{4}-\d{2}-\d{2}$/.test(String(input.todayKey || ""))
+    ? input.todayKey : null;
+  if (!anchor || !today) return false;
+  if (today < gamAddDays(anchor, 7)) return false;
+  const last = /^\d{4}-\d{2}-\d{2}$/.test(String(input.lastCheckinDay || ""))
+    ? input.lastCheckinDay : null;
+  if (last && today < gamAddDays(last, 7)) return false;
+  const snooze = /^\d{4}-\d{2}-\d{2}$/.test(String(input.snoozedUntilDay || ""))
+    ? input.snoozedUntilDay : null;
+  if (snooze && today <= snooze) return false;
+  return true;
 }
 /* MONITORING-END */
 
@@ -6407,7 +6475,7 @@ async function studentLogin() {
     state.studentTab = "treino";
     state.assessments = {status: "idle", data: null, error: ""};
     state.gamification = {status: "idle", data: null};
-    state.recovery = {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false};
+    state.recovery = {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false, snoozeDay: ""};
     state.assessmentMetric = "weight";
     await loadGamification();
     await loadRecovery();
@@ -7396,7 +7464,13 @@ document.addEventListener("click", async (event) => {
     else if (action === "select-workout") {
       if (state.session && state.session.workoutId !== el.dataset.id) {
         toast("Finalize ou descarte a sessão atual antes de trocar de treino.");
-      } else { state.selectedWorkoutId = el.dataset.id; state.summary = null; render(); }
+      } else {
+        state.selectedWorkoutId = el.dataset.id; state.summary = null; render();
+        /* Trocou pela linha congelada no meio da rolagem: volta ao
+           primeiro card inteiro do treino escolhido. */
+        document.querySelector(".exercise-blocks")
+          ?.scrollIntoView({block: "start"});
+      }
     }
     else if (action === "pause-session") {
       state.session.pausedAt = Date.now(); saveCurrentSession(); render();
@@ -7577,6 +7651,15 @@ document.addEventListener("click", async (event) => {
       render();
     }
     else if (action === "recovery-submit") await submitRecovery();
+    else if (action === "recovery-postpone") {
+      state.recovery.comment =
+        document.querySelector("#recovery-comment")?.value || "";
+      state.recovery.snoozeDay = gamDayKey(new Date().toISOString());
+      try { localStorage.setItem(recoverySnoozeKey(), state.recovery.snoozeDay); }
+      catch (_) {}
+      render();
+      toast("Beleza, te lembro amanhã.");
+    }
     else if (action === "reps-step") {
       const input = document.querySelector("#set-reps");
       if (input) {

@@ -13,10 +13,10 @@
   --green:#0b8043;--green-soft:#173d2a;--green-line:#2f7d52;
   --amber:#fff4d6;--amber-ink:#3a2f10;
   --radius:18px;--shadow:0 10px 30px rgba(0,0,0,.35);
-  /* Altura da barra de progresso do treino, único elemento congelado
-     (a barra superior rola junto). É o respiro que cada card inteiro
-     respeita ao encaixar. */
-  --cards-snap-offset:30px
+  /* Altura da linha congelada do treino (treinos A/B/C + progresso;
+     a barra superior rola junto). É o respiro que cada card inteiro
+     respeita ao encaixar abaixo dela. */
+  --cards-snap-offset:82px
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
@@ -144,15 +144,19 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(229,72,77,0.17);b
 .tabs{display:flex;gap:9px;overflow-x:auto;padding:4px 0 10px}
 .tab{white-space:nowrap;border:1.5px solid var(--line);background:var(--surface-2);color:var(--ink);border-radius:999px;padding:7px 12px;font-size:.9rem;font-weight:850}
 .tab.active{background:var(--red);border-color:var(--red-bright);color:#fff;box-shadow:var(--neon-glow)}
+/* Linha de treinos congelada (aprovado 02/01/2027): A/B/C/D e o
+   progresso ficam fixos no topo enquanto os cards rolam, para trocar
+   de treino sem voltar ao topo. Fundo opaco e largura total para os
+   cards passarem por baixo sem vazar nas bordas. */
+.student-workout-sticky{position:sticky;top:0;z-index:30;background:rgba(38,38,38,.97);backdrop-filter:blur(8px);margin:10px -12px 0;padding:6px 12px 4px;border-bottom:1px solid var(--line-soft)}
 /* Abas A/B/C do aluno menores, para o topo ocupar menos tela. */
-.student-workout-row{margin-top:10px}
+.student-workout-row{margin-top:0}
 .student-workout-tabs{gap:6px;padding:2px 0 6px}
 .student-workout-tabs .tab{padding:5px 10px;min-height:32px;font-size:.82rem}
 
-/* Único elemento congelado do treino: a barra de progresso, fina,
-   logo abaixo da barra superior. Nome, alternância de visão e pausar
-   saíram da linha congelada (decisão do Tiago em 25/12/2026). */
-.workout-progress-sticky{position:sticky;top:0;z-index:25;padding:6px 2px;background:rgba(38,38,38,.94);backdrop-filter:blur(8px)}
+/* Barra de progresso fina dentro da linha congelada, logo abaixo dos
+   treinos A/B/C/D. */
+.workout-progress-sticky{padding:4px 2px 2px}
 .progress{height:10px;background:#1c1c1c;border:1px solid var(--line-soft);border-radius:999px;overflow:hidden}.progress>div{height:100%;background:var(--red-bright);box-shadow:0 0 10px rgba(229,72,77,0.29);transition:width .25s}
 /* Destino do fluxo automático do bi-set: a tela rola até ele após a PSE e
    o contorno vermelho mostra onde a próxima série acontece. */
@@ -175,7 +179,7 @@ input:focus,select:focus,textarea:focus{outline:3px solid rgba(229,72,77,0.17);b
 .set-control.done .set-progress>div{background:var(--green);box-shadow:none}
 .set-control-button{grid-area:button;min-width:132px;white-space:nowrap}
 @media(max-width:640px){
-  :root{--cards-snap-offset:30px}
+  :root{--cards-snap-offset:82px}
   .set-control{grid-template-columns:minmax(118px,1fr) auto;grid-template-areas:"copy button" "progress progress" "extra extra";gap:8px 10px;padding:9px 10px}
   .set-progress-copy strong{font-size:.84rem}
   .set-progress-copy span{font-size:.74rem}
@@ -206,7 +210,7 @@ html.student-cards-snap .summary{min-height:0;height:auto;scroll-snap-stop:norma
    nem o botão da série. "contain" evita cortar o movimento. */
 @media(max-width:860px){
   html.student-cards-snap .exercise{gap:8px}
-  html.student-cards-snap .exercise img{height:clamp(200px,calc(100dvh - 480px),380px);max-height:none;object-fit:contain;background:#fff}
+  html.student-cards-snap .exercise img{height:clamp(180px,calc(100dvh - 545px),380px);max-height:none;object-fit:contain;background:#fff}
   html.student-cards-snap .exercise-media p{margin-top:5px;line-height:1.55}
   html.student-cards-snap .exercise-head{margin-bottom:7px}
   html.student-cards-snap .exercise-metrics{margin:7px 0}
@@ -594,6 +598,11 @@ html.student-page .assess-posture-date,.assess-posture-date{color:var(--red-text
 .recovery-item>span{font-weight:800}
 .recovery-scale{display:flex;gap:6px}
 .recovery-scale button{min-width:40px}
+.recovery-back{z-index:85}
+.recovery-modal{max-width:520px}
+.recovery-modal h2{margin:10px 0 4px;text-align:center}
+.recovery-modal .recovery-submit{width:100%;margin-top:14px}
+.recovery-modal .recovery-postpone{width:100%;margin-top:8px}
 .grid.three{grid-template-columns:repeat(3,minmax(0,1fr))}
 @media(max-width:760px){.grid.three{grid-template-columns:1fr}}
 .mon-cards .card{box-shadow:none}
@@ -645,8 +654,12 @@ html.student-page .assess-posture-date,.assess-posture-date{color:var(--red-text
 .exercise-group .exercise{margin:0}
 .exercise-group-foot{border-top:1px solid rgba(229,72,77,.45);padding-top:10px;text-align:center;font-weight:800;color:var(--muted)}
 .exercise-group-foot strong{color:var(--ink)}
-/* Subcard de grupo não ocupa uma tela inteira: o bloco unido é a
-   unidade de encaixe, os exercícios dentro rolam juntos. */
-html.student-cards-snap .exercise-group{scroll-snap-align:start}
-html.student-cards-snap .exercise.in-group{min-height:0;padding-bottom:14px;scroll-snap-align:none;scroll-snap-stop:normal}
+/* Grupo é a exceção do card inteiro (02/01/2027): o bloco unido é
+   mais alto que a tela e rola por dentro. Cabeçalho e cada subcard
+   são pontos de encaixe (sem snap-stop), para nenhum exercício do
+   meio ficar inalcançável no encaixe obrigatório; subcard não ocupa
+   uma tela inteira. */
+html.student-cards-snap .exercise-group{scroll-snap-align:none}
+html.student-cards-snap .exercise-group-head{scroll-snap-align:start}
+html.student-cards-snap .exercise.in-group{min-height:0;padding-bottom:14px;scroll-snap-align:start;scroll-snap-stop:normal}
 @media(max-width:560px){.presc-group{padding:8px}.exercise-group{padding:9px}.presc-group-rest input{width:84px}}
