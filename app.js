@@ -63,6 +63,110 @@ function teLastLoadByExercise(setLogs, weExercise) {
 }
 /* LOAD-END */
 
+/* PRESC-START — Editor Prescrever do painel (02/01/2027, sem IA, custo
+   zero): rascunho em cards arrastáveis, trocar por equivalentes, editar
+   dose e só salvar no "Aprovar e salvar". Regras do Tiago: carga em
+   branco até ele/aluno preencherem; exercício que continua mantém a
+   última carga; trocar/adicionar NÃO copia a carga do substituído —
+   entra a última carga daquele exercício para o aluno, ou branco.
+   Principais nascem com 3 séries, mobilidade com 2. */
+function tePrescNorm(v) {
+  return String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+    .toUpperCase().trim();
+}
+function tePrescIsMobility(ex) {
+  return tePrescNorm(ex?.muscle_group).includes("MOBILIDADE");
+}
+function tePrescDefaultSets(ex) { return tePrescIsMobility(ex) ? 2 : 3; }
+function tePrescNewItem(ex, lastLoad) {
+  const last = num(lastLoad);
+  return {
+    key: `novo-${ex.id}-${Math.random().toString(36).slice(2, 8)}`,
+    weId: null, exercise_id: ex.id,
+    sets: tePrescDefaultSets(ex), reps: "8-12",
+    load: last === null ? "" : last, lastLoad: last,
+    rest_seconds: 90, notes: "", biset_group: ""
+  };
+}
+function tePrescSwapItem(item, ex, lastLoad) {
+  const last = num(lastLoad);
+  return {...item, exercise_id: ex.id,
+    load: last === null ? "" : last, lastLoad: last};
+}
+function tePrescMove(items, from, to) {
+  const out = [...(items || [])];
+  if (from < 0 || from >= out.length) return out;
+  const target = Math.max(0, Math.min(out.length - 1, to));
+  const [moved] = out.splice(from, 1);
+  out.splice(target, 0, moved);
+  return out;
+}
+/* Equivalentes: mesmo grupamento primeiro, padrão/família do nome
+   (palavras em comum), com GIF antes de sem GIF. Busca livre ("buscar
+   outro") filtra a biblioteca inteira pelo nome. */
+function tePrescEquivalents(exercises, current, limit = 12) {
+  if (!current) return [];
+  const group = tePrescNorm(current.muscle_group);
+  const words = new Set(tePrescNorm(current.name).split(/[^A-Z0-9]+/)
+    .filter((w) => w.length > 2));
+  return (exercises || [])
+    .filter((e) => e.id !== current.id &&
+      tePrescNorm(e.muscle_group) === group)
+    .map((e) => {
+      const shared = tePrescNorm(e.name).split(/[^A-Z0-9]+/)
+        .filter((w) => words.has(w)).length;
+      return {e, score: shared * 10 + (e.gif_url ? 3 : 0) +
+        (e.video_url ? 1 : 0)};
+    })
+    .sort((a, b) => b.score - a.score ||
+      String(a.e.name).localeCompare(String(b.e.name), "pt-BR"))
+    .slice(0, limit).map((x) => x.e);
+}
+function tePrescSearch(exercises, query, limit = 30) {
+  const q = tePrescNorm(query);
+  const list = (exercises || []).filter((e) =>
+    !q || tePrescNorm(e.name).includes(q) ||
+    tePrescNorm(e.muscle_group).includes(q));
+  return list.slice(0, limit);
+}
+function tePrescValidate(items) {
+  const errors = [];
+  (items || []).forEach((it, i) => {
+    const n = i + 1;
+    if (!it.exercise_id) errors.push(`Exercício ${n}: sem exercício.`);
+    const sets = parseInt(it.sets, 10);
+    if (!Number.isInteger(sets) || sets < 1 || sets > 20)
+      errors.push(`Exercício ${n}: séries entre 1 e 20.`);
+    if (!String(it.reps || "").trim() || String(it.reps).trim().length > 40)
+      errors.push(`Exercício ${n}: repetições obrigatórias (até 40 caracteres).`);
+    const load = num(it.load);
+    if (String(it.load ?? "").trim() !== "" && (load === null || load < 0))
+      errors.push(`Exercício ${n}: carga inválida (deixe em branco ou um número ≥ 0).`);
+    const rest = parseInt(it.rest_seconds, 10);
+    if (!Number.isInteger(rest) || rest < 0 || rest > 3600)
+      errors.push(`Exercício ${n}: descanso entre 0 e 3600 segundos.`);
+    if (String(it.biset_group ?? "").trim() !== "") {
+      const g = parseInt(it.biset_group, 10);
+      if (!Number.isInteger(g) || g < 1)
+        errors.push(`Exercício ${n}: bloco deve ser número a partir de 1 ou vazio.`);
+    }
+  });
+  return errors;
+}
+function tePrescRow(it, workoutId, index) {
+  return {
+    workout_id: workoutId, exercise_id: it.exercise_id,
+    sets: parseInt(it.sets, 10), reps: String(it.reps).trim(),
+    prescribed_load_kg: String(it.load ?? "").trim() === "" ? null : num(it.load),
+    rest_seconds: parseInt(it.rest_seconds, 10),
+    sort_order: index + 1,
+    notes: String(it.notes || "").trim() || null,
+    biset_group: String(it.biset_group ?? "").trim() === ""
+      ? null : parseInt(it.biset_group, 10)
+  };
+}
+/* PRESC-END */
+
 const CONFIG = window.TE_CONFIG || {};
 const BACKEND = Boolean(CONFIG.supabaseUrl && CONFIG.supabaseAnonKey && window.supabase);
 /* Link de recuperação/convite do Supabase Auth: os tokens chegam no hash
@@ -434,6 +538,10 @@ const state = {
   finReportMonth: null,
   /* Formulários pendentes (cadastro+anamnese, 2026-12-30). */
   formError: "", formNotice: null,
+  /* Prescrever no painel (sem IA): rascunho em cards, descartável. */
+  prescStudentId: null, prescWorkoutId: null, prescDraft: null,
+  prescSwapKey: null, prescEditingKey: null,
+  prescSwapSearch: "", prescAddSearch: "",
   selectedSubmissionId: null, formLinkGestId: null, formChecked: null
 };
 
@@ -5363,6 +5471,281 @@ function renderMonitoringTab(entry) {
   </section>`;
 }
 
+
+/* ---------- Prescrever no painel (sem IA, custo zero) ----------
+   Mesmo editor de cards do GEST_TE dentro do painel Treino TE:
+   arrastar para mover, ⇄ Trocar por equivalentes, editar dose e
+   "Aprovar e salvar". Nada muda para o aluno antes de aprovar:
+   o rascunho vive só nesta tela e pode ser descartado. */
+function prescLastLoads(studentId) {
+  const d = state.adminData;
+  const ownSessions = new Set((d.sessions || [])
+    .filter((s) => s.student_id === studentId).map((s) => s.id));
+  const weExercise = Object.fromEntries((d.workoutExercises || [])
+    .map((we) => [we.id, we.exercise_id]));
+  return teLastLoadByExercise(
+    (d.setLogs || []).filter((l) => ownSessions.has(l.session_id)),
+    weExercise);
+}
+function prescBuildDraft(studentId, workoutId) {
+  const d = state.adminData;
+  const lastLoads = prescLastLoads(studentId);
+  const items = (d.workoutExercises || [])
+    .filter((we) => we.workout_id === workoutId)
+    .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0))
+    .map((we) => {
+      const last = num(lastLoads[we.exercise_id]);
+      const load = teInitialLoadKg({prescribed_load_kg: we.prescribed_load_kg,
+        last_load_kg: last});
+      return {key: we.id, weId: we.id, exercise_id: we.exercise_id,
+        sets: we.sets, reps: we.reps, load, lastLoad: last,
+        rest_seconds: we.rest_seconds, notes: we.notes || "",
+        biset_group: we.biset_group ?? ""};
+    });
+  return {studentId, workoutId, items, dirty: false, notice: ""};
+}
+function prescEnsureDraft() {
+  const d = state.adminData;
+  const students = (d.students || []).filter((s) => s.active !== false);
+  if (!students.length) return null;
+  if (!students.some((s) => s.id === state.prescStudentId))
+    state.prescStudentId = state.selectedStudentId &&
+      students.some((s) => s.id === state.selectedStudentId)
+      ? state.selectedStudentId : students[0].id;
+  const workouts = (d.workouts || [])
+    .filter((w) => w.student_id === state.prescStudentId)
+    .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  if (!workouts.some((w) => w.id === state.prescWorkoutId))
+    state.prescWorkoutId = workouts[0]?.id || null;
+  if (!state.prescWorkoutId) { state.prescDraft = null; return null; }
+  if (!state.prescDraft ||
+      state.prescDraft.studentId !== state.prescStudentId ||
+      state.prescDraft.workoutId !== state.prescWorkoutId)
+    state.prescDraft = prescBuildDraft(state.prescStudentId,
+      state.prescWorkoutId);
+  return state.prescDraft;
+}
+function prescExercise(id) {
+  return (state.adminData.exercises || []).find((e) => e.id === id) || {};
+}
+function prescDoseLine(it) {
+  const load = String(it.load ?? "").trim() === ""
+    ? "carga em branco" : `${esc(it.load)} kg`;
+  const rir = /RIR[^0-9]*([0-9][0-9–-]*)/i.exec(it.notes || "")?.[1];
+  return `${esc(it.sets)} × ${esc(it.reps)} • descanso ${esc(it.rest_seconds)}s` +
+    ` • ${load}${rir ? ` • RIR ${esc(rir)}` : ""}` +
+    `${String(it.biset_group ?? "").trim() !== "" ? ` • bloco ${esc(it.biset_group)}` : ""}`;
+}
+function prescSwapListHtml(it) {
+  const d = state.adminData;
+  const current = prescExercise(it.exercise_id);
+  const searching = String(state.prescSwapSearch || "").trim() !== "";
+  const list = searching
+    ? tePrescSearch(d.exercises, state.prescSwapSearch)
+      .filter((e) => e.id !== it.exercise_id)
+    : tePrescEquivalents(d.exercises, current);
+  if (!list.length)
+    return `<p class="small muted">${searching
+      ? "Nenhum exercício com esse nome." :
+      "Sem equivalentes no mesmo grupamento — busque outro pelo nome."}</p>`;
+  return list.map((e) => `<div class="library-row">${exerciseThumb(e)}
+    <div class="ex-head-main"><strong>${esc(e.name)}</strong>
+    <span class="small muted">${esc(e.muscle_group)}${e.gif_url ? "" : " · sem GIF"}</span></div>
+    <button type="button" class="btn ghost small" data-action="presc-swap-pick"
+      data-key="${esc(it.key)}" data-id="${e.id}">Usar este</button></div>`).join("");
+}
+function prescAddListHtml() {
+  const list = tePrescSearch(state.adminData.exercises,
+    state.prescAddSearch, 30);
+  if (!list.length)
+    return `<p class="small muted">Nenhum exercício com esse nome.</p>`;
+  return list.map((e) => `<div class="library-row">${exerciseThumb(e)}
+    <div class="ex-head-main"><strong>${esc(e.name)}</strong>
+    <span class="small muted">${esc(e.muscle_group)}${e.gif_url ? "" : " · sem GIF"}</span></div>
+    <button type="button" class="btn ghost small" data-action="presc-add"
+      data-id="${e.id}">Adicionar</button></div>`).join("");
+}
+function renderPrescrever() {
+  const d = state.adminData;
+  const students = (d.students || []).filter((s) => s.active !== false)
+    .sort((a, b) => String(a.name).localeCompare(String(b.name), "pt-BR"));
+  if (!students.length)
+    return `<section class="card"><h2>Prescrever</h2>
+      <p class="muted">Nenhum aluno com acesso ao app ainda. Crie o acesso
+      na aba Alunos ou sincronize do GEST_TE.</p></section>`;
+  const draft = prescEnsureDraft();
+  const workouts = (d.workouts || [])
+    .filter((w) => w.student_id === state.prescStudentId)
+    .sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+  const workout = workouts.find((w) => w.id === state.prescWorkoutId);
+  const student = students.find((s) => s.id === state.prescStudentId);
+  return `
+  <section class="card presc" aria-label="Prescrever treino">
+    <div class="row spread"><h2>Prescrever</h2>
+      <span class="badge">sem IA · custo zero</span></div>
+    <p class="small muted">Editor de cards igual ao GEST_TE: arraste pela
+    alça ⋮⋮ para mover, ⇄ Trocar mostra equivalentes já ali e nada muda
+    para o aluno antes de <strong>Aprovar e salvar</strong>.</p>
+    <div class="grid two">
+      <div><label for="presc-student">Aluno</label>
+        <select id="presc-student">${students.map((s) =>
+          `<option value="${s.id}" ${s.id === state.prescStudentId ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></div>
+      <div><label for="presc-workout">Treino</label>
+        <select id="presc-workout" ${workouts.length ? "" : "disabled"}>${workouts.map((w) =>
+          `<option value="${w.id}" ${w.id === state.prescWorkoutId ? "selected" : ""}>${esc(w.name)}${w.microcycle_name ? ` — ${esc(w.microcycle_name)}` : ""}</option>`).join("")}</select></div>
+    </div>
+    ${workout ? `<p class="small muted">${esc(student?.name || "")} · ${esc(workout.name)}${workout.objective ? ` · ${esc(workout.objective)}` : ""}${workout.microcycle_name ? ` · ${esc(workout.microcycle_name)}` : ""}</p>`
+      : `<p class="muted">Este aluno ainda não tem treino no app.</p>
+         <button type="button" class="btn red" data-action="presc-create-workout">Criar primeiro treino</button>`}
+    ${draft?.notice ? `<p class="small" role="status">${esc(draft.notice)}</p>` : ""}
+    ${draft ? `
+    <div class="presc-list" id="presc-list">
+      ${draft.items.map((it, i) => {
+        const ex = prescExercise(it.exercise_id);
+        const editing = state.prescEditingKey === it.key;
+        const swapping = state.prescSwapKey === it.key;
+        return `<article class="presc-card" data-presc-card="${esc(it.key)}">
+          <div class="presc-card-head">
+            <button type="button" class="presc-handle" data-presc-drag="${esc(it.key)}"
+              aria-label="Arrastar para mover ${esc(ex.name || "exercício")}" title="Segure e arraste para mover">⋮⋮</button>
+            ${exerciseThumb(ex)}
+            <div class="ex-head-main">
+              <strong>${i + 1}. ${esc(ex.name || "Exercício removido")}</strong>
+              <span class="badge">${esc(ex.muscle_group || "")}</span>
+              <span class="small muted presc-dose">${prescDoseLine(it)}</span>
+              ${num(it.lastLoad) !== null && String(it.load ?? "").trim() === ""
+                ? `<span class="small muted">última carga: ${esc(it.lastLoad)} kg</span>` : ""}
+            </div>
+            <span class="presc-move">
+              <button type="button" class="btn ghost small" data-action="presc-move"
+                data-key="${esc(it.key)}" data-dir="-1" ${i === 0 ? "disabled" : ""}
+                aria-label="Mover para cima">↑</button>
+              <button type="button" class="btn ghost small" data-action="presc-move"
+                data-key="${esc(it.key)}" data-dir="1" ${i === draft.items.length - 1 ? "disabled" : ""}
+                aria-label="Mover para baixo">↓</button>
+            </span>
+          </div>
+          <div class="row presc-card-actions">
+            <button type="button" class="btn light small" data-action="presc-swap"
+              data-key="${esc(it.key)}" aria-expanded="${swapping}">⇄ Trocar</button>
+            <button type="button" class="btn ghost small" data-action="presc-edit"
+              data-key="${esc(it.key)}" aria-expanded="${editing}">Editar dose</button>
+            <button type="button" class="btn ghost small" data-action="presc-remove"
+              data-key="${esc(it.key)}">Remover</button>
+            ${ex.video_url ? videoButton(ex) : ""}
+          </div>
+          ${editing ? `<div class="inline-fields presc-dose-fields">
+            <div><label>Séries</label><input type="number" min="1" max="20"
+              data-presc-field="sets" data-key="${esc(it.key)}" value="${esc(it.sets)}"></div>
+            <div><label>Reps</label><input data-presc-field="reps"
+              data-key="${esc(it.key)}" value="${esc(it.reps)}"></div>
+            <div><label>Carga kg</label><input type="number" step="0.5" min="0"
+              data-presc-field="load" data-key="${esc(it.key)}"
+              value="${esc(it.load ?? "")}" placeholder="em branco"></div>
+            <div><label>Descanso s</label><input type="number" min="0" step="5"
+              data-presc-field="rest_seconds" data-key="${esc(it.key)}" value="${esc(it.rest_seconds)}"></div>
+            <div><label>Bloco</label><input type="number" min="1" step="1"
+              data-presc-field="biset_group" data-key="${esc(it.key)}"
+              value="${esc(it.biset_group ?? "")}" placeholder="—"></div>
+            <div><label>Observações / PSE e RIR alvo</label><input
+              data-presc-field="notes" data-key="${esc(it.key)}"
+              value="${esc(it.notes || "")}" placeholder="Ex.: RIR alvo 2"></div>
+          </div>
+          <p class="small muted">Carga em branco até você ou o aluno preencherem;
+          exercício que continua mantém a última carga.</p>` : ""}
+          ${swapping ? `<div class="presc-swap-panel">
+            <label>Equivalentes de ${esc(ex.muscle_group || "")} — dose e posição mantidas</label>
+            <input id="presc-swap-search" type="search" autocomplete="off"
+              placeholder="Buscar outro pelo nome…" value="${esc(state.prescSwapSearch)}">
+            <div id="presc-swap-list" class="library-list">${prescSwapListHtml(it)}</div>
+          </div>` : ""}
+        </article>`;
+      }).join("") || `<p class="muted">Nenhum exercício neste treino ainda — adicione da biblioteca abaixo.</p>`}
+    </div>
+    <h3>Adicionar da biblioteca</h3>
+    <input id="presc-add-search" type="search" autocomplete="off"
+      placeholder="Buscar exercício pelo nome ou grupamento…"
+      value="${esc(state.prescAddSearch)}">
+    <div id="presc-add-list" class="library-list">${prescAddListHtml()}</div>
+    <div class="presc-footer">
+      <span class="small muted">${draft.dirty
+        ? "Rascunho com alterações — aluno ainda não vê."
+        : "Sem alterações pendentes."}</span>
+      <span class="row">
+        <button type="button" class="btn ghost small" data-action="presc-discard"
+          ${draft.dirty ? "" : "disabled"}>Descartar</button>
+        <button type="button" class="btn red" data-action="presc-approve"
+          ${state.busy ? "disabled" : ""}>✓ Aprovar e salvar</button>
+      </span>
+    </div>` : ""}
+  </section>`;
+}
+async function prescApprove() {
+  const draft = state.prescDraft;
+  if (!draft) return;
+  const errors = tePrescValidate(draft.items);
+  if (errors.length) { toast(errors[0]); return; }
+  const d = state.adminData;
+  const keptWeIds = new Set(draft.items.map((it) => it.weId).filter(Boolean));
+  const removed = (d.workoutExercises || [])
+    .filter((we) => we.workout_id === draft.workoutId && !keptWeIds.has(we.id));
+  const loggedWeIds = new Set((d.setLogs || [])
+    .map((l) => l.workout_exercise_id));
+  const blocked = removed.filter((we) => loggedWeIds.has(we.id));
+  if (blocked.length) {
+    const names = blocked.map((we) =>
+      prescExercise(we.exercise_id).name || "exercício").join(", ");
+    toast(`Não dá para excluir ${names}: já tem sessões registradas. ` +
+      `Use ⇄ Trocar no card para substituir mantendo o histórico.`);
+    return;
+  }
+  state.busy = true; render();
+  try {
+    if (BACKEND) {
+      for (const [i, it] of draft.items.entries()) {
+        const row = tePrescRow(it, draft.workoutId, i);
+        if (it.weId) {
+          const {error} = await sb.from("workout_exercises")
+            .update(row).eq("id", it.weId);
+          if (error) throw error;
+        } else {
+          const {data, error} = await sb.from("workout_exercises")
+            .insert({id: uid(), ...row}).select("id").single();
+          if (error) throw error;
+          it.weId = data.id; it.key = data.id;
+        }
+      }
+      for (const we of removed) {
+        const {error} = await sb.from("workout_exercises")
+          .delete().eq("id", we.id);
+        if (error) throw error;
+      }
+    } else {
+      for (const [i, it] of draft.items.entries()) {
+        const row = tePrescRow(it, draft.workoutId, i);
+        if (it.weId) {
+          const target = demoDb.workoutExercises.find((we) => we.id === it.weId);
+          if (target) Object.assign(target, row);
+        } else {
+          it.weId = uid(); it.key = it.weId;
+          demoDb.workoutExercises.push({id: it.weId, ...row});
+        }
+      }
+      demoDb.workoutExercises = demoDb.workoutExercises
+        .filter((we) => !removed.some((r) => r.id === we.id));
+      saveDemoDb();
+    }
+    await loadAdminData();
+    state.prescDraft = prescBuildDraft(draft.studentId, draft.workoutId);
+    state.prescDraft.notice =
+      "Treino aprovado e salvo — já vale para o aluno ao entrar novamente.";
+    state.prescSwapKey = null; state.prescEditingKey = null;
+    toast("Treino aprovado e salvo.");
+  } finally {
+    state.busy = false; render();
+  }
+}
+
 function renderAdmin() {
   if (!adminLoggedIn()) {
     return `
@@ -5412,12 +5795,12 @@ function renderAdmin() {
   </div>
   ${state.adminFilesError ? `<div class="file-alert error" role="alert">${esc(state.adminFilesError)}</div>` : ""}
   <div class="tabs" role="tablist" aria-label="Áreas do painel">
-    ${[["alunos", "Alunos"], ["financeiro", "Financeiro"], ["formularios", `Formulários${formPendingSubmissions(formSubmissions()).length ? ` (${formPendingSubmissions(formSubmissions()).length})` : ""}`]].map(([id, label]) =>
+    ${[["alunos", "Alunos"], ["prescrever", "Prescrever"], ["financeiro", "Financeiro"], ["formularios", `Formulários${formPendingSubmissions(formSubmissions()).length ? ` (${formPendingSubmissions(formSubmissions()).length})` : ""}`]].map(([id, label]) =>
       `<button type="button" role="tab" aria-selected="${state.adminArea === id}"
         class="tab ${state.adminArea === id ? "active" : ""}"
         data-action="admin-area" data-area="${id}">${label}</button>`).join("")}
   </div>
-  ${state.adminArea === "financeiro" ? renderFinanceiro() : state.adminArea === "formularios" ? renderFormularios() : `
+  ${state.adminArea === "prescrever" ? renderPrescrever() : state.adminArea === "financeiro" ? renderFinanceiro() : state.adminArea === "formularios" ? renderFormularios() : `
   <section class="card export-card" aria-label="Exportar alterações">
     <div class="row spread"><h2>Exportar alterações</h2>
     <button type="button" class="btn red small" data-action="export-changes">Exportar alterações</button></div>
@@ -6531,6 +6914,51 @@ async function shareReport(reportId, source) {
 // Sair para o YouTube (ou fechar a página) não apaga o progresso:
 // a sessão atual é persistida e restaurada ao voltar.
 window.addEventListener("pagehide", () => { try { saveCurrentSession(); } catch (_) {} });
+
+/* Arrastar card do Prescrever pela alça ⋮⋮ (toque e mouse): o card
+   segue o dedo, os demais mostram onde vai soltar e a ordem só muda
+   no rascunho ao soltar. Botões ↑/↓ são a alternativa sem arrastar. */
+document.addEventListener("pointerdown", (event) => {
+  const handle = event.target.closest?.("[data-presc-drag]");
+  if (!handle || !state.prescDraft) return;
+  const card = handle.closest("[data-presc-card]");
+  const list = document.getElementById("presc-list");
+  if (!card || !list) return;
+  event.preventDefault();
+  const cards = $$("[data-presc-card]", list);
+  const from = cards.indexOf(card);
+  const startY = event.clientY;
+  const rects = cards.map((c) => c.getBoundingClientRect());
+  let to = from;
+  card.classList.add("presc-dragging");
+  handle.setPointerCapture?.(event.pointerId);
+  const move = (ev) => {
+    const dy = ev.clientY - startY;
+    card.style.transform = `translateY(${dy}px) rotate(-1deg)`;
+    const mid = rects[from].top + rects[from].height / 2 + dy;
+    to = rects.findIndex((r, i) => i !== from &&
+      mid >= r.top && mid <= r.bottom);
+    if (to < 0) to = mid < rects[0].top ? 0 : cards.length - 1;
+    cards.forEach((c, i) => c.classList.toggle("presc-drop-target",
+      i === to && to !== from));
+  };
+  const up = () => {
+    handle.removeEventListener("pointermove", move);
+    handle.removeEventListener("pointerup", up);
+    handle.removeEventListener("pointercancel", up);
+    card.classList.remove("presc-dragging");
+    card.style.transform = "";
+    if (to !== from) {
+      state.prescDraft.items = tePrescMove(state.prescDraft.items, from, to);
+      state.prescDraft.dirty = true;
+    }
+    render();
+  };
+  handle.addEventListener("pointermove", move);
+  handle.addEventListener("pointerup", up);
+  handle.addEventListener("pointercancel", up);
+});
+
 document.addEventListener("click", async (event) => {
   unlockAudio();
   const el = event.target.closest("[data-action]");
@@ -6913,6 +7341,83 @@ document.addEventListener("click", async (event) => {
     else if (action === "form-approve-link") await formApprove("vincular");
     else if (action === "form-discard") await formDiscard();
     else if (action === "form-cleanup") await formCleanup();
+    else if (action === "presc-create-workout") {
+      const studentId = state.prescStudentId;
+      const count = state.adminData.workouts
+        .filter((w) => w.student_id === studentId).length;
+      const row = {id: uid(), student_id: studentId,
+        name: `Treino ${String.fromCharCode(65 + count)}`, title: "",
+        active: true, sort_order: count + 1};
+      if (BACKEND) {
+        const {data, error} = await sb.from("workouts")
+          .insert(row).select().single();
+        if (error) throw error;
+        state.prescWorkoutId = data.id;
+      } else {
+        demoDb.workouts.push(row); saveDemoDb();
+        state.prescWorkoutId = row.id;
+      }
+      state.prescDraft = null;
+      await refreshAdmin("Treino criado — adicione os exercícios nos cards.");
+    }
+    else if (action === "presc-move") {
+      const draft = state.prescDraft; if (!draft) return;
+      const from = draft.items.findIndex((it) => it.key === el.dataset.key);
+      draft.items = tePrescMove(draft.items, from,
+        from + parseInt(el.dataset.dir, 10));
+      draft.dirty = true; render();
+    }
+    else if (action === "presc-swap") {
+      state.prescSwapKey = state.prescSwapKey === el.dataset.key
+        ? null : el.dataset.key;
+      state.prescSwapSearch = ""; render();
+    }
+    else if (action === "presc-swap-pick") {
+      const draft = state.prescDraft; if (!draft) return;
+      const idx = draft.items.findIndex((it) => it.key === el.dataset.key);
+      const ex = prescExercise(el.dataset.id);
+      if (idx < 0 || !ex.id) return;
+      const last = prescLastLoads(draft.studentId)[ex.id];
+      draft.items[idx] = tePrescSwapItem(draft.items[idx], ex, last);
+      draft.dirty = true; state.prescSwapKey = null;
+      state.prescSwapSearch = ""; render();
+      toast(last === undefined || last === null
+        ? "Exercício trocado — carga em branco até preencher."
+        : `Exercício trocado — última carga mantida: ${last} kg.`);
+    }
+    else if (action === "presc-edit") {
+      state.prescEditingKey = state.prescEditingKey === el.dataset.key
+        ? null : el.dataset.key;
+      render();
+    }
+    else if (action === "presc-remove") {
+      const draft = state.prescDraft; if (!draft) return;
+      const it = draft.items.find((x) => x.key === el.dataset.key);
+      if (!it) return;
+      if (!confirm(`Remover ${prescExercise(it.exercise_id).name || "este exercício"} do rascunho? Só vale ao aprovar e salvar.`)) return;
+      draft.items = draft.items.filter((x) => x.key !== it.key);
+      draft.dirty = true;
+      if (state.prescSwapKey === it.key) state.prescSwapKey = null;
+      if (state.prescEditingKey === it.key) state.prescEditingKey = null;
+      render();
+    }
+    else if (action === "presc-add") {
+      const draft = state.prescDraft; if (!draft) return;
+      const ex = prescExercise(el.dataset.id);
+      if (!ex.id) return;
+      const last = prescLastLoads(draft.studentId)[ex.id];
+      draft.items.push(tePrescNewItem(ex, last));
+      draft.dirty = true; render();
+      toast(last === undefined || last === null
+        ? "Adicionado ao rascunho — carga em branco."
+        : `Adicionado ao rascunho — última carga: ${last} kg.`);
+    }
+    else if (action === "presc-discard") {
+      if (!confirm("Descartar as alterações do rascunho?")) return;
+      state.prescDraft = null; state.prescSwapKey = null;
+      state.prescEditingKey = null; render();
+    }
+    else if (action === "presc-approve") await prescApprove();
     else if (action === "create-student") await createStudent();
     else if (action === "rotate-code") await rotateCode(el.dataset.id);
     else if (action === "toggle-student") {
@@ -6978,7 +7483,24 @@ document.addEventListener("click", async (event) => {
 document.addEventListener("change", async (event) => {
   const el = event.target;
   try {
-    if (el.id === "form-link-student") {
+    if (el.id === "presc-student" || el.id === "presc-workout") {
+      if (state.prescDraft?.dirty &&
+          !confirm("Rascunho com alterações não salvas. Trocar e descartar?")) {
+        render(); return;
+      }
+      if (el.id === "presc-student") {
+        state.prescStudentId = el.value; state.prescWorkoutId = null;
+      } else state.prescWorkoutId = el.value;
+      state.prescDraft = null; state.prescSwapKey = null;
+      state.prescEditingKey = null; render();
+    }
+    else if (el.matches("[data-presc-field]")) {
+      const it = state.prescDraft?.items
+        .find((x) => x.key === el.dataset.key);
+      if (it) { it[el.dataset.prescField] = el.value;
+        state.prescDraft.dirty = true; render(); }
+    }
+    else     if (el.id === "form-link-student") {
       state.formLinkGestId = el.value || null; state.formChecked = null; render();
     }
     else if (el.matches("[data-form-check]")) {
@@ -7037,7 +7559,24 @@ document.addEventListener("change", async (event) => {
 
 document.addEventListener("input", (event) => {
   const el = event.target;
-  if (el.id === "session-comment" && state.session) {
+  if (el.matches?.("[data-presc-field]")) {
+    const it = state.prescDraft?.items.find((x) => x.key === el.dataset.key);
+    if (it) { it[el.dataset.prescField] = el.value;
+      state.prescDraft.dirty = true; }
+  }
+  else if (el.id === "presc-add-search") {
+    state.prescAddSearch = el.value;
+    const list = document.getElementById("presc-add-list");
+    if (list) list.innerHTML = prescAddListHtml();
+  }
+  else if (el.id === "presc-swap-search") {
+    state.prescSwapSearch = el.value;
+    const it = state.prescDraft?.items
+      .find((x) => x.key === state.prescSwapKey);
+    const list = document.getElementById("presc-swap-list");
+    if (list && it) list.innerHTML = prescSwapListHtml(it);
+  }
+  else   if (el.id === "session-comment" && state.session) {
     state.session.comment = el.value;
     saveCurrentSession();
   }

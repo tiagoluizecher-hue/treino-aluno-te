@@ -605,3 +605,21 @@ html.student-page .assess-posture-date,.assess-posture-date{color:var(--red-text
 .mon-bar.current{background:var(--red)}
 .mon-bar-value{font-weight:900}
 .mon-bar-label{font-size:.8rem;color:var(--muted);font-weight:800}
+
+/* Prescrever no painel (02/01/2027, sem IA): cards arrastáveis,
+   trocar equivalentes, editar dose, rodapé fixo aprovar/descartar. */
+.presc-list{display:grid;gap:10px;margin:12px 0}
+.presc-card{border:1.5px solid var(--line);border-radius:16px;background:var(--surface-2);padding:10px 12px;position:relative}
+.presc-card-head{display:flex;align-items:center;gap:10px}
+.presc-handle{touch-action:none;cursor:grab;border:1.5px solid var(--line);background:var(--surface-3);color:var(--muted);border-radius:10px;min-width:38px;min-height:44px;font-size:1.05rem;font-weight:900;letter-spacing:-2px}
+.presc-handle:active{cursor:grabbing}
+.presc-dragging{z-index:5;box-shadow:0 14px 30px rgba(0,0,0,.45);border-color:var(--red-bright);opacity:.96}
+.presc-drop-target{outline:2px dashed var(--red-bright);outline-offset:2px}
+.presc-dose{display:block;margin-top:2px}
+.presc-move{display:grid;gap:4px;margin-left:auto}
+.presc-move .btn{min-width:38px;padding:4px 8px}
+.presc-card-actions{gap:8px;flex-wrap:wrap;margin-top:10px;align-items:center}
+.presc-dose-fields{margin-top:10px}
+.presc-swap-panel{margin-top:10px;border-top:1px solid var(--line-soft);padding-top:10px}
+.presc-footer{position:sticky;bottom:0;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;background:var(--surface);border-top:1.5px solid var(--line);padding:12px 4px;margin-top:14px;z-index:4}
+@media(max-width:560px){.presc-footer .row{flex:1;justify-content:flex-end}.presc-footer .btn.red{flex:1}}
