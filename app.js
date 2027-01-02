@@ -1666,9 +1666,57 @@ function renderSummaryXp(summary) {
     ? "Sessão registrada. Treinos de 10 minutos ou mais contam pontos."
     : "Sessão registrada. Os pontos de hoje já estavam contados — constância é o que conta."}</p>`;
 }
+/* Animação +pontos TE (aprovada 02/01/2027, referência jogos/+XP):
+   selo com halter estoura no centro, flutua subindo e some em ~2,5 s;
+   subir de nível ganha selo maior depois. pointer-events:none — nunca
+   bloqueia o toque. "Reduzir movimento" do aparelho: selo parado breve. */
+function showPointsGain(before, after) {
+  const diff = gamGainBreakdown(before, after);
+  if (!diff.gain || typeof document === "undefined") return false;
+  const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  const dumbbell = `<svg viewBox="0 0 64 24" aria-hidden="true"><rect x="2" y="7" width="7" height="10" rx="2"/><rect x="11" y="4" width="7" height="16" rx="2"/><rect x="18" y="10" width="28" height="4"/><rect x="46" y="4" width="7" height="16" rx="2"/><rect x="55" y="7" width="7" height="10" rx="2"/></svg>`;
+  const seal = (cls, main, sub) => {
+    const el = document.createElement("div");
+    el.className = `points-gain ${cls}${reduced ? " reduced" : ""}`;
+    el.setAttribute("role", "status");
+    el.setAttribute("aria-live", "polite");
+    el.innerHTML = `<div class="points-gain-seal">${dumbbell}
+      <strong>${main}</strong>${sub ? `<span>${sub}</span>` : ""}
+      ${reduced ? "" : `<i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i><i class="spark s4"></i><i class="spark s5"></i><i class="spark s6"></i>`}
+      </div>`;
+    document.body.appendChild(el);
+    setTimeout(() => el.remove(), reduced ? 1600 : 2600);
+  };
+  const sub = diff.parts.length > 1
+    ? diff.parts.map(part => `${part.label} +${part.points}`).join(" · ")
+    : diff.parts[0]?.label || "";
+  seal("", `+${diff.gain} PONTOS TE`, sub);
+  if (diff.levelUp) {
+    setTimeout(() => seal("level-up", `NÍVEL ${diff.level}!`,
+      esc(diff.title || "")), reduced ? 1700 : 2400);
+  }
+  return true;
+}
+/* Último estado de pontos visto neste aparelho: ganho que chegou fora
+   da sessão (ex.: reavaliação +150 lançada pelo Tiago) anima ao entrar. */
+function gamSeenKey() {
+  return `te_gam_seen_${state.portal?.student?.id || "aluno"}`;
+}
+function gamReadSeen() {
+  try { return JSON.parse(localStorage.getItem(gamSeenKey()) || "null"); }
+  catch (_) { return null; }
+}
+function gamStoreSeen(g) {
+  if (!g) return;
+  try {
+    localStorage.setItem(gamSeenKey(), JSON.stringify(
+      {xp: g.xp, level: g.level, title: g.title, breakdown: g.breakdown}));
+  } catch (_) {}
+}
+
 /* Carrega e calcula a gamificação do aluno logado. Falha (ex.:
    migração 24 ainda não rodada) = sem card, sem travar o portal. */
-async function loadGamification() {
+async function loadGamification(celebrateOffline = false) {
   try {
     let input;
     if (BACKEND) {
@@ -1697,7 +1745,13 @@ async function loadGamification() {
         activeWorkouts: state.portal?.workouts?.length ?? 0
       };
     }
+    const seenBefore = celebrateOffline ? gamReadSeen() : null;
     state.gamification = {status: "ready", data: computeGamification(input)};
+    gamStoreSeen(state.gamification.data);
+    if (seenBefore && state.gamification.data.xp > (seenBefore.xp || 0)) {
+      const before = seenBefore, after = state.gamification.data;
+      setTimeout(() => showPointsGain(before, after), 450);
+    }
   } catch (_) {
     state.gamification = {status: "error", data: null};
   }
@@ -1833,8 +1887,10 @@ async function submitRecovery() {
     state.recovery.last = state.recovery.current;
     state.recovery.snoozeDay = "";
     try { localStorage.removeItem(recoverySnoozeKey()); } catch (_) {}
-    await loadGamification();
+    const gamBeforeCheckin = state.gamification.data;
+    const gamAfterCheckin = await loadGamification();
     toast(first ? "Check-in enviado. +30 pontos 🎉" : "Check-in atualizado.");
+    if (first) showPointsGain(gamBeforeCheckin, gamAfterCheckin);
   } catch (e) {
     toast(e.message || "Não foi possível enviar o check-in.");
   } finally {
@@ -2012,6 +2068,22 @@ function computeGamification(input = {}) {
     currentMonday, todayKey, firstSessionDay,
     weekClosedNow: closedWeeks.includes(currentMonday)
   };
+}
+/* Diff de pontos entre dois estados (animação +pontos aprovada
+   02/01/2027): partes positivas por fonte, nunca negativo. */
+const GAM_GAIN_LABELS = {workouts: "Treino", weeks: "Semana fechada",
+  newCycles: "Ficha nova", assessments: "Reavaliação", checkins: "Check-in"};
+function gamGainBreakdown(before, after) {
+  if (!after) return {gain: 0, parts: [], levelUp: false};
+  const parts = Object.keys(GAM_GAIN_LABELS).map(key => ({
+    key, label: GAM_GAIN_LABELS[key],
+    points: Math.max(0, (after.breakdown?.[key] || 0) -
+      (before?.breakdown?.[key] || 0))
+  })).filter(part => part.points > 0);
+  const gain = parts.reduce((a, part) => a + part.points, 0);
+  return {gain, parts,
+    levelUp: Boolean(before) && after.level > (before.level || 1),
+    level: after.level, title: after.title};
 }
 /* GAMIFICATION-END */
 
@@ -6751,7 +6823,7 @@ async function studentLogin() {
     state.gamification = {status: "idle", data: null};
     state.recovery = {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false, snoozeDay: ""};
     state.assessmentMetric = "weight";
-    await loadGamification();
+    await loadGamification(true);
     await loadRecovery();
     await loadMyData();
     restoreCurrentSession();
@@ -7012,6 +7084,7 @@ async function finishSession() {
     state.session = null;
     clearRest();
     saveCurrentSession(); render();
+    showPointsGain(gamBefore, gamAfter);
     $("#summary")?.scrollIntoView({behavior:"smooth"});
     toast(BACKEND ? "Sessão registrada e enviada ao Tiago." : "Sessão registrada na demonstração.");
   } catch (e) { toast(e.message || "Erro ao finalizar sessão."); }
