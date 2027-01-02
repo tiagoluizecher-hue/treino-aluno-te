@@ -644,6 +644,26 @@ function saveDemoDb() {
   if (demoDb) localStorage.setItem(DEMO_KEY, JSON.stringify(demoDb));
 }
 
+/* Código do aluno lembrado neste aparelho (pedido do Tiago
+   02/01/2027): entra direto ao abrir o app, sem digitar toda vez.
+   Fica no localStorage do próprio aparelho; "Sair" apaga. Migra o
+   código que versões anteriores guardavam só na sessão da aba. */
+const ACCESS_CODE_KEY = "te_access_code";
+function rememberedAccessCode() {
+  try {
+    return localStorage.getItem(ACCESS_CODE_KEY) ||
+      sessionStorage.getItem(ACCESS_CODE_KEY) || "";
+  } catch (_) { return ""; }
+}
+function rememberAccessCode(code) {
+  try { localStorage.setItem(ACCESS_CODE_KEY, code); } catch (_) {}
+  try { sessionStorage.removeItem(ACCESS_CODE_KEY); } catch (_) {}
+}
+function forgetAccessCode() {
+  try { localStorage.removeItem(ACCESS_CODE_KEY); } catch (_) {}
+  try { sessionStorage.removeItem(ACCESS_CODE_KEY); } catch (_) {}
+}
+
 const state = {
   route: IS_PASSWORD_LINK ? "recovery" :
     (location.hash.startsWith("#/admin") ? "admin" : "aluno"),
@@ -656,7 +676,7 @@ const state = {
   } : null,
   adminNotice: "",
   adminEmail: "",
-  accessCode: sessionStorage.getItem("te_access_code") || "",
+  accessCode: rememberedAccessCode(),
   portal: null,
   selectedWorkoutId: null,
   loadDrafts: {},
@@ -1415,7 +1435,7 @@ function renderStudent() {
       <label for="access-code">Código de acesso</label>
       <input id="access-code" autocomplete="one-time-code" autocapitalize="characters"
              placeholder="${BACKEND ? "TE-XXXX-XXXX" : DEMO_CODE}" value="${esc(state.accessCode)}">
-      <p class="muted small">O código identifica somente o seu treino. Não compartilhe com outras pessoas.</p>
+      <p class="muted small">O código identifica somente o seu treino e fica guardado neste aparelho para você entrar direto da próxima vez. Não compartilhe com outras pessoas; para apagar, toque em Sair.</p>
       <button class="btn red" data-action="student-login" ${state.busy ? "disabled" : ""}>Entrar no meu treino</button>
       ${renderInstallButton()}
     </section>`;
@@ -1461,7 +1481,7 @@ function renderStudent() {
 
   ${renderStudentMainTabs()}
   ${renderRecoveryCard()}
-  <div class="student-workout-sticky">
+  <div class="student-workout-head">
   <div class="row spread student-workout-row">
     <div class="tabs student-workout-tabs" role="tablist" aria-label="Treinos do microciclo">
       ${state.portal.workouts.map(w => `<button class="tab ${w.id === workout.id ? "active" : ""}" data-action="select-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}
@@ -1473,7 +1493,7 @@ function renderStudent() {
       : ""}
   </div>
 
-  <div class="workout-progress-sticky" aria-label="Progresso do treino">
+  <div class="workout-progress" aria-label="Progresso do treino">
     <div class="progress" role="progressbar" aria-label="${doneSets} de ${totalSets} séries feitas" aria-valuemin="0" aria-valuemax="${totalSets}" aria-valuenow="${doneSets}"><div style="width:${totalSets ? doneSets/totalSets*100 : 0}%"></div></div>
   </div>
   </div>
@@ -6801,8 +6821,9 @@ function generateCode() {
 }
 
 /* ---------- Ações do aluno ---------- */
-async function studentLogin() {
-  const code = $("#access-code").value.trim().toUpperCase();
+async function studentLogin(codeOverride, {automatic = false} = {}) {
+  const code = String(codeOverride ?? $("#access-code")?.value ?? "")
+    .trim().toUpperCase();
   if (!code) return toast("Digite o código de acesso.");
   state.busy = true; render();
   try {
@@ -6814,7 +6835,7 @@ async function studentLogin() {
       state.portal = portalFromDemo(code);
     }
     state.accessCode = code;
-    sessionStorage.setItem("te_access_code", code);
+    rememberAccessCode(code);
     state.selectedWorkoutId = state.portal.workouts[0]?.id || null;
     state.summary = null;
     state.studentTab = "capa";
@@ -6828,9 +6849,19 @@ async function studentLogin() {
     await loadMyData();
     restoreCurrentSession();
     if (state.session) state.studentTab = "treino";
-    toast(`Bem-vindo, ${state.portal.student.name}.`);
+    if (!automatic) toast(`Bem-vindo, ${state.portal.student.name}.`);
   } catch (e) {
-    toast(e.message || "Não foi possível entrar.");
+    /* Código lembrado que não vale mais (trocado pelo Tiago ou aluno
+       inativo): apaga para não tentar de novo a cada abertura e pede
+       o código novo. Falha de rede mantém o código guardado. */
+    if (automatic && /inválido|inativo|não encontrado/i.test(e.message || "")) {
+      forgetAccessCode(); state.accessCode = "";
+      toast("Teu código guardado não vale mais. Digita o código novo entregue pelo Tiago.");
+    } else {
+      toast(automatic
+        ? "Não consegui entrar automaticamente agora. Confere a internet e toca em Entrar."
+        : (e.message || "Não foi possível entrar."));
+    }
   } finally {
     state.busy = false; render();
   }
@@ -7793,7 +7824,7 @@ document.addEventListener("click", async (event) => {
       state.assessmentMetric = "weight";
       clearRest();
       state.loadDrafts = {};
-      sessionStorage.removeItem("te_access_code"); saveCurrentSession(); render();
+      forgetAccessCode(); saveCurrentSession(); render();
     }
     else if (action === "set-student-tab") {
       state.studentTab = ["capa","treino","dados","avaliacoes"].includes(el.dataset.tab)
@@ -7821,7 +7852,7 @@ document.addEventListener("click", async (event) => {
         toast("Finalize ou descarte a sessão atual antes de trocar de treino.");
       } else {
         state.selectedWorkoutId = el.dataset.id; state.summary = null; render();
-        /* Trocou pela linha congelada no meio da rolagem: volta ao
+        /* Trocou de treino na linha do início: volta ao
            primeiro card inteiro do treino escolhido. */
         document.querySelector(".exercise-blocks")
           ?.scrollIntoView({block: "start"});
@@ -8611,4 +8642,9 @@ setInterval(() => {
   }
   render();
   registerServiceWorker();
+  /* Aluno com código lembrado entra direto, sem digitar de novo.
+     No painel (#/admin) e no link de recuperação, não entra sozinho. */
+  if (state.route === "aluno" && state.accessCode && !state.portal) {
+    await studentLogin(state.accessCode, {automatic: true});
+  }
 })();
