@@ -1204,8 +1204,8 @@ function renderStudentCover(workout) {
   ${renderRecoveryCard()}
   <section class="card student-cover-card" aria-label="Treino de hoje">
     <h2>Treino de hoje</h2>
-    ${workout ? `<p><strong>${esc(workout.name)}</strong>${workout.title ? ` — ${esc(workout.title)}` : ""}</p>
-    <p class="muted small">${esc(microcycleLabel(workout))} · ${workout.exercises.length} exercícios</p>
+    ${workout ? `<p class="cover-workout-name"><strong>${esc(workout.name)}</strong>${workout.title ? `<span>${esc(workout.title)}</span>` : ""}</p>
+    <p class="muted small cover-meta">${microcycleLabel(workout).split(" · ").map(part => `<span>${esc(part)}</span>`).join("")}<span>${workout.exercises.length} exercícios</span></p>
     <button type="button" class="btn red" data-action="set-student-tab" data-tab="treino">Começar treino</button>`
     : `<p>Ainda não há treino ativo para você. Fale com o Tiago.</p>`}
   </section>
@@ -1641,11 +1641,11 @@ function renderGamificationCard() {
   }).join("");
   return `<section class="card gam-card" aria-label="Teu progresso: nível ${g.level}, ${esc(g.title)}">
     <div class="gam-head">
-      <div class="gam-level"><strong>Nível ${g.level}</strong><span>${esc(g.title)}</span></div>
-      <div class="gam-streak" aria-label="${g.streak} ${g.streak === 1 ? "semana" : "semanas"} de sequência">🔥 ${g.streak} ${g.streak === 1 ? "semana" : "semanas"} de sequência</div>
+      <div class="gam-level"><span class="gam-kicker">Teu nível</span><strong>Nível ${g.level}</strong><span class="gam-title">${esc(g.title)}</span></div>
+      <div class="gam-streak" aria-label="${g.streak} ${g.streak === 1 ? "semana" : "semanas"} de sequência"><span>🔥 ${g.streak} ${g.streak === 1 ? "semana" : "semanas"}</span><span>de sequência</span></div>
     </div>
     <div class="progress gam-progress" role="progressbar" aria-label="${g.xp} pontos, faltam ${g.xpToNext} pontos para o nível ${g.nextLevel}" aria-valuemin="${g.levelXp}" aria-valuemax="${g.nextLevelXp}" aria-valuenow="${g.xp}"><div style="width:${g.progressPct}%"></div></div>
-    <p class="gam-xp-line"><strong>${g.xp} pontos</strong> · faltam ${g.xpToNext} pontos pro nível ${g.nextLevel}${g.frequency ? ` · semana: ${g.currentWeekDays}/${g.frequency} treinos${g.weekClosedNow ? " ✓ meta fechada" : ""}` : ""}</p>
+    <p class="gam-xp-line"><span><strong>${g.xp} pontos</strong></span><span>faltam ${g.xpToNext} pontos pro nível ${g.nextLevel}</span>${g.frequency ? `<span>semana: ${g.currentWeekDays}/${g.frequency} treinos${g.weekClosedNow ? " ✓ meta fechada" : ""}</span>` : ""}</p>
     <div class="gam-week" aria-hidden="true">${dots}</div>
   </section>`;
 }
@@ -1656,7 +1656,7 @@ function renderSummaryXp(summary) {
     return `<div class="gam-summary" role="status">
       <strong>+${gam.xpGain} pontos</strong>${gam.weekBonus ? " · semana fechada, bônus incluído 🎉" : ""}
       ${gam.levelUp ? `<div class="gam-levelup">⭐ Nível subiu! Agora és nível ${gam.level} · ${esc(gam.title)}</div>` : ""}
-      <div class="small">Total ${gam.xp} pontos · faltam ${gam.xpToNext} pontos pro nível ${gam.nextLevel}${gam.streak ? ` · 🔥 ${gam.streak} ${gam.streak === 1 ? "semana" : "semanas"} de sequência` : ""}</div>
+      <div class="small gam-summary-line"><span>Total ${gam.xp} pontos</span><span>faltam ${gam.xpToNext} pontos pro nível ${gam.nextLevel}</span>${gam.streak ? `<span>🔥 ${gam.streak} ${gam.streak === 1 ? "semana" : "semanas"} de sequência</span>` : ""}</div>
     </div>`;
   }
   return `<p class="muted small">${summary.total_seconds < GAM_MIN_SECONDS
