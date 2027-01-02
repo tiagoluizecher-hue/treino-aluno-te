@@ -663,3 +663,14 @@ html.student-cards-snap .exercise-group{scroll-snap-align:none}
 html.student-cards-snap .exercise-group-head{scroll-snap-align:start}
 html.student-cards-snap .exercise.in-group{min-height:0;padding-bottom:14px;scroll-snap-align:start;scroll-snap-stop:normal}
 @media(max-width:560px){.presc-group{padding:8px}.exercise-group{padding:9px}.presc-group-rest input{width:84px}}
+
+/* Capa do aluno + Meus dados (02/01/2027): logo TE inteiro em
+   contain, com folga — nunca cortado. */
+.student-cover{display:flex;align-items:center;gap:16px}
+.student-cover-logo{width:104px;height:104px;object-fit:contain;object-position:center;flex:0 0 auto;padding:4px}
+.student-cover-text{position:relative;z-index:1}
+.student-cover-text h1{margin:0}
+.student-cover-text p{margin:2px 0 0}
+.student-cover-card h2{margin-top:0}
+.profile-request{box-shadow:none;margin:10px 0}
+@media(max-width:560px){.student-cover-logo{width:84px;height:84px}.student-cover{gap:12px}}

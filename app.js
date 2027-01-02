@@ -576,7 +576,8 @@ function seedDemoDb() {
     ],
     sessions: [],
     setLogs: [],
-    recoveryCheckins: []
+    recoveryCheckins: [],
+    profileChangeRequests: []
   };
 }
 
@@ -626,7 +627,7 @@ function loadDemoDb() {
            studentFiles/avaliações/relatórios/fotos da demo: preenche só
            o que falta (fill-only), sem tocar no que já foi editado. */
         const seed = seedDemoDb();
-        ["studentFiles","assessments","assessmentReports","assessmentPhotos","recoveryCheckins"].forEach((key) => {
+        ["studentFiles","assessments","assessmentReports","assessmentPhotos","recoveryCheckins","profileChangeRequests"].forEach((key) => {
           if (!Array.isArray(db[key])) { db[key] = seed[key]; migrated = true; }
         });
         if (migrated) localStorage.setItem(DEMO_KEY, JSON.stringify(db));
@@ -664,7 +665,7 @@ const state = {
   summary: null,
   /* Aba do aluno (Treino | Avaliações) e avaliações carregadas sob
      demanda ao abrir a aba; resetados a cada login/logout. */
-  studentTab: "treino",
+  studentTab: "capa",
   assessments: {status: "idle", data: null, error: ""},
   /* Gamificação MVP: XP/nível/sequência calculados na leitura; se a RPC
      ainda não existe (migração 24), fica null e nada aparece. */
@@ -674,6 +675,10 @@ const state = {
      interna/selo. */
   recovery: {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false, snoozeDay: ""},
   assessmentMetric: "weight",
+  /* Capa + Meus dados (02/01/2027): cadastro atual e pedido pendente
+     de alteração (endereço/telefone/e-mail) aguardando o Tiago. */
+  myData: {status: "idle", current: null, pending: null, draft: null, busy: false, notice: null},
+  profileNotice: null,
   restEndsAt: null,
   restTotal: 0,
   /* Descanso do bloco (bi-set/tri-set/grupo): só ao fim da volta, no
@@ -1142,6 +1147,257 @@ function registerServiceWorker() {
     .catch(() => {});
 }
 
+
+/* PROFILE-START — capa do aluno + Meus dados (aprovado 02/01/2027).
+   Alteração de endereço/telefone/e-mail NÃO grava direto: vira pedido
+   pendente e só vale depois que o Tiago confirma no painel. */
+const PROFILE_FIELDS = [
+  ["whatsapp", "Telefone / WhatsApp"],
+  ["email", "E-mail"],
+  ["address", "Endereço"]
+];
+function profileNorm(v) { return String(v ?? "").trim(); }
+function profileChangeDiff(current, draft) {
+  const changes = {};
+  for (const [key] of PROFILE_FIELDS) {
+    const from = profileNorm(current?.[key]);
+    const to = profileNorm(draft?.[key]);
+    if (from !== to) changes[key] = {from: from || null, to: to || null};
+  }
+  return changes;
+}
+function profileValidate(draft) {
+  const errors = [];
+  const email = profileNorm(draft?.email);
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    errors.push("E-mail inválido — confira o endereço ou deixe vazio.");
+  const whatsapp = profileNorm(draft?.whatsapp);
+  if (whatsapp && whatsapp.replace(/\D/g, "").length < 8)
+    errors.push("Telefone muito curto — confira o número ou deixe vazio.");
+  if (whatsapp.length > 40) errors.push("Telefone longo demais.");
+  if (email.length > 160) errors.push("E-mail longo demais.");
+  if (profileNorm(draft?.address).length > 300)
+    errors.push("Endereço longo demais — resume em até 300 caracteres.");
+  return errors;
+}
+function profileShow(v) {
+  const t = profileNorm(v);
+  return t || "não registrado — confirmar";
+}
+/* PROFILE-END */
+
+function renderStudentCover(workout) {
+  const pending = state.myData.pending;
+  return `
+  <section class="hero student-cover">
+    <img class="student-cover-logo" src="assets/logo-te-transparent.png"
+         alt="Logo TE de Tiago Echer Personal Trainer">
+    <div class="student-cover-text">
+      <h1>Treino TE</h1>
+      <p>Olá, ${esc(state.portal.student.name)}</p>
+    </div>
+  </section>
+  ${renderStudentMainTabs()}
+  ${renderGamificationCard() ||
+    `<section class="card gam-card"><strong>Teu progresso</strong>
+     <p class="muted small">Pontos e nível carregam ao entrar; treina para somar pontos — eles só sobem.</p></section>`}
+  ${renderRecoveryCard()}
+  <section class="card student-cover-card" aria-label="Treino de hoje">
+    <h2>Treino de hoje</h2>
+    ${workout ? `<p><strong>${esc(workout.name)}</strong>${workout.title ? ` — ${esc(workout.title)}` : ""}</p>
+    <p class="muted small">${esc(microcycleLabel(workout))} · ${workout.exercises.length} exercícios</p>
+    <button type="button" class="btn red" data-action="set-student-tab" data-tab="treino">Começar treino</button>`
+    : `<p>Ainda não há treino ativo para você. Fale com o Tiago.</p>`}
+  </section>
+  <section class="card student-cover-card" aria-label="Meus dados">
+    <h2>Meus dados</h2>
+    <p class="muted small">Telefone, e-mail e endereço do teu cadastro.
+    Mudou algum? Edita aqui — a alteração só vale depois que o Tiago confirmar.</p>
+    ${pending ? `<p><span class="badge amber">Aguardando confirmação do Tiago</span></p>` : ""}
+    <button type="button" class="btn ghost" data-action="set-student-tab" data-tab="dados">Ver e editar meus dados</button>
+  </section>
+  ${renderRecoveryPopup()}`;
+}
+function renderStudentMyData() {
+  const md = state.myData;
+  const draft = md.draft || md.current || {whatsapp: "", email: "", address: ""};
+  const pending = md.pending;
+  const field = (key, label, attrs) => `
+    <label for="mydata-${key}">${label}</label>
+    <input id="mydata-${key}" data-profile-field="${key}" ${attrs}
+           value="${esc(draft[key] ?? "")}"
+           placeholder="não registrado — confirmar">`;
+  return `
+  <section class="hero">
+    <h1>Meus dados</h1>
+    <p class="hero-subtitle"><span class="microcycle-label">Cadastro</span><span>Alterações passam pela confirmação do Tiago</span></p>
+  </section>
+  ${renderStudentMainTabs()}
+  <section class="card" aria-label="Meus dados de cadastro">
+    ${md.status === "loading" ? `<p>Carregando teus dados…</p>` : ""}
+    ${md.notice ? `<div class="file-alert ${md.notice.kind === "error" ? "error" : ""}" role="status">${esc(md.notice.text)}</div>` : ""}
+    ${pending ? `<div class="file-alert" role="status">
+      <strong>Aguardando confirmação do Tiago.</strong>
+      Enquanto ele não confirma, vale o cadastro atual.
+      ${PROFILE_FIELDS.filter(([k]) => pending.changes?.[k]).map(([k, label]) =>
+        `<br>${label}: ${esc(profileShow(pending.changes[k].from))} → <strong>${esc(profileShow(pending.changes[k].to))}</strong>`).join("")}
+    </div>` : ""}
+    <label for="mydata-name">Nome</label>
+    <input id="mydata-name" value="${esc(state.portal.student.name)}" readonly>
+    <p class="muted small">Nome é somente leitura — para corrigir, fala com o Tiago.</p>
+    ${field("whatsapp", "Telefone / WhatsApp", `inputmode="tel" autocomplete="tel" placeholder="Ex.: (54) 99999-0000"`)}
+    ${field("email", "E-mail", `type="email" autocomplete="email"`)}
+    <label for="mydata-address">Endereço</label>
+    <textarea id="mydata-address" data-profile-field="address" rows="2"
+      placeholder="Rua, número, bairro, cidade">${esc(draft.address ?? "")}</textarea>
+    <p class="muted small">Ao enviar, nada muda na hora: o Tiago recebe o pedido,
+    confere o antes → novo no painel e confirma. Só então o cadastro novo vale.</p>
+    <button type="button" class="btn red" data-action="profile-submit" ${md.busy ? "disabled" : ""}>
+      ${md.busy ? "Enviando…" : "Enviar para confirmação"}</button>
+  </section>
+  ${renderRecoveryPopup()}`;
+}
+async function loadMyData() {
+  if (state.myData.status === "loading") return;
+  state.myData = {...state.myData, status: "loading"};
+  try {
+    let data;
+    if (BACKEND) {
+      const res = await sb.rpc("student_get_my_data", {p_access_code: state.accessCode});
+      if (res.error) throw res.error;
+      data = res.data;
+    } else {
+      const file = (demoDb.studentFiles || [])
+        .find((f) => f.student_id === state.portal.student.id);
+      data = {
+        current: {whatsapp: file?.whatsapp || "", email: file?.email || "",
+          address: file?.anamnesis?.data?.address || ""},
+        pending: (demoDb.profileChangeRequests || [])
+          .find((r) => r.student_id === state.portal.student.id && r.status === "pending") || null
+      };
+    }
+    state.myData = {status: "ready", current: data?.current || null,
+      pending: data?.pending || null,
+      draft: {...(data?.current || {})}, busy: false, notice: state.myData.notice};
+  } catch (_) {
+    /* Migração 43 ainda não rodada: capa/treino funcionam; Meus dados
+       avisa ao tentar enviar, sem travar o portal. */
+    state.myData = {status: "error", current: null, pending: null,
+      draft: {whatsapp: "", email: "", address: ""}, busy: false,
+      notice: {kind: "error", text: "Meus dados ainda não liberados no sistema — fala com o Tiago para atualizar teu cadastro."}};
+  }
+  render();
+}
+async function submitProfileChange() {
+  const draft = state.myData.draft || {};
+  const errors = profileValidate(draft);
+  if (errors.length) {
+    state.myData.notice = {kind: "error", text: errors.join(" ")}; render(); return;
+  }
+  const changes = profileChangeDiff(state.myData.current, draft);
+  if (!Object.keys(changes).length) {
+    state.myData.notice = {kind: "ok", text: "Nada mudou em relação ao cadastro atual."};
+    render(); return;
+  }
+  state.myData.busy = true; render();
+  try {
+    let pending;
+    if (BACKEND) {
+      const {data, error} = await sb.rpc("student_submit_profile_change", {
+        p_access_code: state.accessCode,
+        p_whatsapp: profileNorm(draft.whatsapp) || null,
+        p_email: profileNorm(draft.email) || null,
+        p_address: profileNorm(draft.address) || null});
+      if (error) throw error;
+      pending = data?.pending || null;
+    } else {
+      demoDb.profileChangeRequests = demoDb.profileChangeRequests || [];
+      pending = demoDb.profileChangeRequests
+        .find((r) => r.student_id === state.portal.student.id && r.status === "pending");
+      if (pending) { pending.changes = changes; pending.created_at = new Date().toISOString(); }
+      else {
+        pending = {id: uid(), student_id: state.portal.student.id,
+          student_name: state.portal.student.name, changes,
+          status: "pending", created_at: new Date().toISOString()};
+        demoDb.profileChangeRequests.push(pending);
+      }
+      saveDemoDb();
+    }
+    state.myData.pending = pending;
+    state.myData.notice = {kind: "ok",
+      text: "Pedido enviado. Aguardando confirmação do Tiago — o cadastro atual continua valendo até lá."};
+    toast("Pedido enviado para confirmação do Tiago.");
+  } catch (e) {
+    state.myData.notice = {kind: "error",
+      text: `Não foi possível enviar: ${e.message || "tente de novo."}`};
+  } finally {
+    state.myData.busy = false; render();
+  }
+}
+function profileRequests() { return state.adminData?.profileRequests || []; }
+function pendingProfileRequests() {
+  return profileRequests().filter((r) => r.status === "pending");
+}
+function renderProfileRequests() {
+  const pending = pendingProfileRequests();
+  return `
+  ${state.profileNotice ? `<div class="file-alert ${state.profileNotice.kind === "error" ? "error" : ""}" role="status">${esc(state.profileNotice.text)}</div>` : ""}
+  <section class="card" aria-label="Pedidos de alteração de cadastro">
+    <h2>Alterações de cadastro aguardando confirmação (${pending.length})</h2>
+    <p class="small muted">O aluno editou telefone, e-mail ou endereço no app.
+    Nada vale até você confirmar; recusar mantém o cadastro como está.</p>
+    ${pending.length ? pending.map((r) => `
+    <article class="card profile-request" aria-label="Pedido de ${esc(r.student_name || "aluno")}">
+      <div class="row spread"><strong>${esc(r.student_name || "Aluno")}</strong>
+      <span class="badge amber">1 novo</span></div>
+      <p class="small muted">Pedido em ${esc(adminFmtDay(r.created_at))}</p>
+      <dl class="assess-kv">
+      ${PROFILE_FIELDS.filter(([k]) => r.changes?.[k]).map(([k, label]) =>
+        `<div><dt>${label}</dt><dd>${esc(profileShow(r.changes[k].from))} → <strong>${esc(profileShow(r.changes[k].to))}</strong></dd></div>`).join("")}
+      </dl>
+      <div class="row" style="gap:8px;margin-top:10px">
+        <button type="button" class="btn red small" data-action="profile-decide" data-id="${esc(r.id)}" data-approve="1">✓ Confirmar</button>
+        <button type="button" class="btn ghost small" data-action="profile-decide" data-id="${esc(r.id)}" data-approve="0">Recusar</button>
+      </div>
+    </article>`).join("") : `<p class="muted">Nenhum pedido aguardando confirmação.</p>`}
+  </section>`;
+}
+async function decideProfileRequest(id, approve) {
+  try {
+    if (BACKEND) {
+      const {error} = await sb.rpc("admin_decide_profile_change_request",
+        {p_id: id, p_approve: approve});
+      if (error) throw error;
+    } else {
+      const req = (demoDb.profileChangeRequests || []).find((r) => r.id === id);
+      if (!req || req.status !== "pending") throw new Error("Pedido não encontrado.");
+      if (approve) {
+        const file = (demoDb.studentFiles || [])
+          .find((f) => f.student_id === req.student_id);
+        if (!file) throw new Error("Aluno sem ficha sincronizada — sincronize antes de confirmar.");
+        if (req.changes.whatsapp) file.whatsapp = req.changes.whatsapp.to;
+        if (req.changes.email) file.email = req.changes.email.to;
+        if (req.changes.address) {
+          file.anamnesis = file.anamnesis || {};
+          file.anamnesis.data = file.anamnesis.data || {};
+          file.anamnesis.data.address = req.changes.address.to || "";
+        }
+      }
+      req.status = approve ? "approved" : "rejected";
+      req.reviewed_at = new Date().toISOString();
+      saveDemoDb();
+    }
+    await loadAdminData();
+    state.profileNotice = {kind: "ok", text: approve
+      ? "Alteração confirmada: cadastro atualizado."
+      : "Pedido recusado: cadastro ficou como estava."};
+  } catch (e) {
+    state.profileNotice = {kind: "error",
+      text: `Não foi possível ${approve ? "confirmar" : "recusar"}: ${e.message || "tente de novo."}`};
+  }
+  render();
+}
+
 function renderStudent() {
   if (!state.portal) {
     return `
@@ -1170,6 +1426,8 @@ function renderStudent() {
     ${renderStudentMainTabs()}
     ${renderAssessmentsTab()}`;
   }
+  if (state.studentTab === "capa") return renderStudentCover(workout);
+  if (state.studentTab === "dados") return renderStudentMyData();
   if (!workout) {
     return `
     <section class="hero">
@@ -3281,14 +3539,20 @@ ${autoPrint}
 }
 /* ASSESSMENTS-END */
 
-/* Aba principal do aluno: Treino | Avaliações. Instalar/Sair ficam aqui
+/* Aba principal do aluno: Capa | Treino | Meus dados | Avaliações. Instalar/Sair ficam aqui
    para valer nas duas abas; o fluxo de treino (bi-set/PSE/vídeo) não muda. */
 function renderStudentMainTabs() {
   return `<div class="row spread student-main-row">
     <div class="tabs student-main-tabs" role="tablist" aria-label="Área do aluno">
+      <button type="button" class="tab ${state.studentTab === "capa" ? "active" : ""}"
+              data-action="set-student-tab" data-tab="capa"
+              aria-pressed="${state.studentTab === "capa"}">Capa</button>
       <button type="button" class="tab ${state.studentTab === "treino" ? "active" : ""}"
               data-action="set-student-tab" data-tab="treino"
               aria-pressed="${state.studentTab === "treino"}">Treino</button>
+      <button type="button" class="tab ${state.studentTab === "dados" ? "active" : ""}"
+              data-action="set-student-tab" data-tab="dados"
+              aria-pressed="${state.studentTab === "dados"}">Meus dados${state.myData.pending ? " •" : ""}</button>
       <button type="button" class="tab ${state.studentTab === "avaliacoes" ? "active" : ""}"
               data-action="set-student-tab" data-tab="avaliacoes"
               aria-pressed="${state.studentTab === "avaliacoes"}">Avaliações</button>
@@ -6255,12 +6519,12 @@ function renderAdmin() {
   </div>
   ${state.adminFilesError ? `<div class="file-alert error" role="alert">${esc(state.adminFilesError)}</div>` : ""}
   <div class="tabs" role="tablist" aria-label="Áreas do painel">
-    ${[["alunos", "Alunos"], ["prescrever", "Prescrever"], ["financeiro", "Financeiro"], ["formularios", `Formulários${formPendingSubmissions(formSubmissions()).length ? ` (${formPendingSubmissions(formSubmissions()).length})` : ""}`]].map(([id, label]) =>
+    ${[["alunos", "Alunos"], ["prescrever", "Prescrever"], ["financeiro", "Financeiro"], ["formularios", `Formulários${formPendingSubmissions(formSubmissions()).length ? ` (${formPendingSubmissions(formSubmissions()).length})` : ""}`], ["dados", `Dados${pendingProfileRequests().length ? ` (${pendingProfileRequests().length})` : ""}`]].map(([id, label]) =>
       `<button type="button" role="tab" aria-selected="${state.adminArea === id}"
         class="tab ${state.adminArea === id ? "active" : ""}"
         data-action="admin-area" data-area="${id}">${label}</button>`).join("")}
   </div>
-  ${state.adminArea === "prescrever" ? renderPrescrever() : state.adminArea === "financeiro" ? renderFinanceiro() : state.adminArea === "formularios" ? renderFormularios() : `
+  ${state.adminArea === "prescrever" ? renderPrescrever() : state.adminArea === "financeiro" ? renderFinanceiro() : state.adminArea === "formularios" ? renderFormularios() : state.adminArea === "dados" ? renderProfileRequests() : `
   <section class="card export-card" aria-label="Exportar alterações">
     <div class="row spread"><h2>Exportar alterações</h2>
     <button type="button" class="btn red small" data-action="export-changes">Exportar alterações</button></div>
@@ -6386,7 +6650,8 @@ async function loadAdminData() {
       assessmentReports: demoDb.assessmentReports || [],
       assessmentPhotos: demoDb.assessmentPhotos || [],
       formSubmissions: demoDb.formSubmissions || [],
-      recoveryCheckins: demoDb.recoveryCheckins || []
+      recoveryCheckins: demoDb.recoveryCheckins || [],
+      profileRequests: demoDb.profileChangeRequests || []
     };
     return;
   }
@@ -6429,6 +6694,11 @@ async function loadAdminData() {
     .select("id,student_id,week_start,energy,sleep,soreness,stress,mood,comment,created_at")
     .order("week_start",{ascending:false});
   const recoveryCheckins = recoveryResult.error ? [] : (recoveryResult.data || []);
+  /* Capa/Meus dados (migração 43): tolerante sem a migração. */
+  const profileResult = await sb.from("profile_change_requests")
+    .select("id,student_id,student_name,changes,status,created_at,reviewed_at")
+    .order("created_at",{ascending:false});
+  const profileRequests = profileResult.error ? [] : (profileResult.data || []);
   const [studentFiles,assessments,assessmentReports,assessmentPhotos,formSubmissions,monthlyCharges] =
     fileResults.map(r=>r.error ? [] : (r.data || []));
   state.formError = fileResults[4]?.error
@@ -6438,7 +6708,7 @@ async function loadAdminData() {
     ? "As fichas do GEST_TE (student_files) ainda não estão disponíveis no Supabase: lista, código, treino e sessões funcionam; cadastro/anamnese liberam depois da sincronização."
     : "";
   state.adminData = {students,exercises,workouts,workoutExercises,sessions,setLogs,recoveryCheckins,
-    studentFiles,assessments,assessmentReports,assessmentPhotos,monthlyCharges,formSubmissions,
+    studentFiles,assessments,assessmentReports,assessmentPhotos,monthlyCharges,formSubmissions,profileRequests,
     monthlyChargesError: fileResults[5]?.error
       ? "O financeiro (monthly_charges) ainda não está disponível no Supabase: rode a migração 09 e o sync 10 para liberar."
       : ""};
@@ -6472,14 +6742,17 @@ async function studentLogin() {
     sessionStorage.setItem("te_access_code", code);
     state.selectedWorkoutId = state.portal.workouts[0]?.id || null;
     state.summary = null;
-    state.studentTab = "treino";
+    state.studentTab = "capa";
+    state.myData = {status: "idle", current: null, pending: null, draft: null, busy: false, notice: null};
     state.assessments = {status: "idle", data: null, error: ""};
     state.gamification = {status: "idle", data: null};
     state.recovery = {status: "idle", current: null, last: null, draft: {}, comment: "", busy: false, snoozeDay: ""};
     state.assessmentMetric = "weight";
     await loadGamification();
     await loadRecovery();
+    await loadMyData();
     restoreCurrentSession();
+    if (state.session) state.studentTab = "treino";
     toast(`Bem-vindo, ${state.portal.student.name}.`);
   } catch (e) {
     toast(e.message || "Não foi possível entrar.");
@@ -7438,7 +7711,8 @@ document.addEventListener("click", async (event) => {
     else if (action === "student-login") await studentLogin();
     else if (action === "student-logout") {
       state.portal = null; state.accessCode = ""; state.session = null; state.summary = null; state.gamification = {status: "idle", data: null};
-      state.studentTab = "treino";
+      state.studentTab = "capa";
+      state.myData = {status: "idle", current: null, pending: null, draft: null, busy: false, notice: null};
       state.assessments = {status: "idle", data: null, error: ""};
       state.assessmentMetric = "weight";
       clearRest();
@@ -7446,15 +7720,20 @@ document.addEventListener("click", async (event) => {
       sessionStorage.removeItem("te_access_code"); saveCurrentSession(); render();
     }
     else if (action === "set-student-tab") {
-      state.studentTab = el.dataset.tab === "avaliacoes" ? "avaliacoes" : "treino";
+      state.studentTab = ["capa","treino","dados","avaliacoes"].includes(el.dataset.tab)
+        ? el.dataset.tab : "capa";
       render();
       if (state.studentTab === "avaliacoes") await loadAssessments();
+      if (state.studentTab === "dados" && state.myData.status === "idle") await loadMyData();
     }
     else if (action === "set-assessment-metric") {
       state.assessmentMetric = el.dataset.metric || "weight";
       render();
     }
     else if (action === "retry-assessments") await loadAssessments(true);
+    else if (action === "profile-submit") await submitProfileChange();
+    else if (action === "profile-decide")
+      await decideProfileRequest(el.dataset.id, el.dataset.approve === "1");
     else if (action === "generate-report-pdf") {
       await generateReportPdf(el.dataset.reportId, el.dataset.source);
     }
@@ -8162,6 +8441,10 @@ document.addEventListener("input", (event) => {
     const list = document.getElementById("presc-group-add-list");
     if (list && state.prescGroupAddKey)
       list.innerHTML = prescGroupAddListHtml(state.prescGroupAddKey);
+  }
+  else if (el.matches?.("[data-profile-field]")) {
+    state.myData.draft = state.myData.draft || {};
+    state.myData.draft[el.dataset.profileField] = el.value;
   }
   else   if (el.id === "session-comment" && state.session) {
     state.session.comment = el.value;
