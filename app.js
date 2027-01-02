@@ -31,6 +31,38 @@ const num = (v, fallback = null) => {
   return Number.isFinite(n) ? n : fallback;
 };
 
+/* LOAD-START — Regra do Tiago (02/01/2027): o campo carga fica sempre
+   em branco até ele ou o aluno preencherem a primeira vez. Na troca de
+   treino, exercício que continua mantém a última carga registrada (ou a
+   prescrita/ajustada por ele no treino novo); exercício novo, em branco.
+   Prioridade: carga prescrita no treino atual > última carga usada pelo
+   aluno naquele exercício (last_load_kg, vinda do histórico, mesmo de
+   microciclo anterior) > branco. Nunca inventar valor. */
+function teInitialLoadKg(ex) {
+  const prescribed = num(ex?.prescribed_load_kg);
+  if (prescribed !== null) return prescribed;
+  const last = num(ex?.last_load_kg);
+  if (last !== null) return last;
+  return "";
+}
+/* Última carga usada por exercício (demonstração local; no backend quem
+   calcula é a RPC student_get_portal). setLogs: [{workout_exercise_id,
+   load_kg, completed_at}]; weExercise: {workout_exercise_id: exercise_id}. */
+function teLastLoadByExercise(setLogs, weExercise) {
+  const best = {};
+  for (const log of setLogs || []) {
+    const load = num(log?.load_kg);
+    const exerciseId = weExercise?.[log?.workout_exercise_id];
+    if (load === null || !exerciseId) continue;
+    const when = String(log.completed_at || "");
+    if (!best[exerciseId] || when >= best[exerciseId].when) {
+      best[exerciseId] = {when, load};
+    }
+  }
+  return Object.fromEntries(Object.entries(best).map(([k, v]) => [k, v.load]));
+}
+/* LOAD-END */
+
 const CONFIG = window.TE_CONFIG || {};
 const BACKEND = Boolean(CONFIG.supabaseUrl && CONFIG.supabaseAnonKey && window.supabase);
 /* Link de recuperação/convite do Supabase Auth: os tokens chegam no hash
@@ -926,7 +958,7 @@ function exerciseThumb(ex, cls="") {
 }
 
 function renderExercise(ex, idx) {
-  const load = state.session?.loads?.[ex.id] ?? state.loadDrafts[ex.id] ?? ex.prescribed_load_kg ?? "";
+  const load = state.session?.loads?.[ex.id] ?? state.loadDrafts[ex.id] ?? teInitialLoadKg(ex);
   const progress = exerciseSetProgress(ex);
   const pair = blockFor(currentWorkout()?.exercises || [], idx);
   const isNext = state.session?.focusWeId === ex.id;
@@ -952,7 +984,7 @@ function renderExercise(ex, idx) {
             <input id="load-${ex.id}" inputmode="decimal" data-load-input="${ex.id}" value="${esc(load)}" aria-label="Carga usada em kg de ${esc(ex.name)}"${ex.prescribed_load_kg !== null && ex.prescribed_load_kg !== undefined ? ` title="Carga prescrita: ${esc(ex.prescribed_load_kg)} kg"` : ""}>
             <button type="button" class="stepper" data-action="load-step" data-we="${ex.id}" data-step="2.5" aria-label="Aumentar carga de ${esc(ex.name)}">+</button>
           </div>
-          ${ex.prescribed_load_kg !== null && ex.prescribed_load_kg !== undefined && String(load) !== String(ex.prescribed_load_kg) ? `<small class="prescribed-load">prescrita: ${esc(ex.prescribed_load_kg)} kg</small>` : ""}
+          ${ex.prescribed_load_kg !== null && ex.prescribed_load_kg !== undefined && String(load) !== String(ex.prescribed_load_kg) ? `<small class="prescribed-load">prescrita: ${esc(ex.prescribed_load_kg)} kg</small>` : (num(ex.prescribed_load_kg) === null && num(ex.last_load_kg) !== null ? `<small class="prescribed-load">última carga: ${esc(ex.last_load_kg)} kg</small>` : "")}
         </div>
       </div>
       ${ex.notes ? `<div class="exercise-notes"><p>${esc(ex.notes)}</p></div>` : ""}
@@ -5478,13 +5510,18 @@ function portalFromDemo(code) {
   const student = demoDb.students.find(s => s.active && s.access_code === code);
   if (!student) throw new Error("Código inválido ou aluno inativo.");
   const exById = Object.fromEntries(demoDb.exercises.map(e=>[e.id,e]));
+  const weExercise = Object.fromEntries(demoDb.workoutExercises.map(we=>[we.id,we.exercise_id]));
+  const ownSessions = new Set(demoDb.sessions.filter(s=>s.student_id===student.id).map(s=>s.id));
+  const lastLoad = teLastLoadByExercise(
+    (demoDb.setLogs || []).filter(l=>ownSessions.has(l.session_id)), weExercise);
   return {
     student: {id:student.id,name:student.name},
     workouts: demoDb.workouts.filter(w=>w.student_id===student.id && w.active)
       .sort((a,b)=>a.sort_order-b.sort_order)
       .map(w=>({...w,exercises:demoDb.workoutExercises.filter(we=>we.workout_id===w.id)
         .sort((a,b)=>a.sort_order-b.sort_order)
-        .map(we=>({...we,...exById[we.exercise_id],id:we.id,exercise_id:we.exercise_id}))}))
+        .map(we=>({...we,...exById[we.exercise_id],id:we.id,exercise_id:we.exercise_id,
+          last_load_kg:lastLoad[we.exercise_id] ?? null}))}))
   };
 }
 
@@ -5638,7 +5675,7 @@ async function startSession(startedAtEpoch = Date.now()) {
       loads:Object.fromEntries(workout.exercises.map(e=>[
         e.id,
         num(document.querySelector(`[data-load-input="${e.id}"]`)?.value,
-            state.loadDrafts[e.id] ?? e.prescribed_load_kg ?? "")
+            state.loadDrafts[e.id] ?? teInitialLoadKg(e))
       ])),
       sessionRpe:null,comment:"",pendingRpe:null
     };
