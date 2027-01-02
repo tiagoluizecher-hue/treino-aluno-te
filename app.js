@@ -1651,7 +1651,89 @@ function renderSummary(summary) {
 }
 
 
-/* Card de gamificação na home do aluno (amostra aprovada 30/12). */
+/* Bonequinho TE evoluindo (decisão final 02/01/2027: "Volta pros
+   bonecos"; coração descartado): cinza anatômico, short preto e
+   músculos vermelhos, mais treinado a cada nível 1–10. Acima do 10
+   mantém a forma máxima Elite TE. Só visual, sem dado novo. */
+function dollLevelArt(level, extraClass = "") {
+  const s = gamDollStage(level);
+  const m = s.muscle, flex = s.flex;
+  const lerp = (a, b) => a + (b - a) * m;
+  const mix = (a, b) => a + (b - a) * flex;
+  const n = (v) => Math.round(v * 10) / 10;
+  const cx = 90, base = 198, height = lerp(132, 150);
+  const hipY = base - height * 0.46, shoY = base - height * 0.82;
+  const headR = lerp(12, 13.5), headCy = shoY - headR - lerp(5, 8);
+  const shoW = lerp(22, 42), waistW = lerp(15, 21), hipW = lerp(17, 24);
+  const thigh = lerp(11, 24), calf = lerp(8, 16);
+  const upper = lerp(9, 25), fore = lerp(7, 18);
+  const muscleCls = m > 0.3 ? "doll-muscle" : "doll-pec-gray";
+  const aura = s.aura ? `<g class="doll-aura" aria-hidden="true">
+    <ellipse cx="${cx}" cy="108" rx="${n(48 + m * 24)}" ry="${n(62 + m * 28)}"/>
+    ${Array.from({length: 12}, (_, i) => {
+      const a = i * Math.PI / 6, r1 = 48 + m * 18, r2 = 68 + m * 26;
+      return `<line x1="${n(cx + Math.cos(a) * r1)}" y1="${n(108 + Math.sin(a) * r1 * 1.12)}" x2="${n(cx + Math.cos(a) * r2)}" y2="${n(108 + Math.sin(a) * r2 * 1.12)}"/>`;
+    }).join("")}</g>` : "";
+  const legs = [-1, 1].map((sgn) => {
+    const hip = [cx + sgn * hipW * 0.55, hipY];
+    const knee = [cx + sgn * lerp(14, 27), base - height * 0.24];
+    const ankle = [cx + sgn * lerp(16, 31), base - 6];
+    const quad = m > 0.35 ? `<ellipse class="doll-muscle" cx="${n((hip[0] + knee[0]) / 2)}" cy="${n((hip[1] + knee[1]) / 2)}" rx="${n(thigh * 0.3)}" ry="${n(thigh * 0.48)}"/>` : "";
+    return `<line class="doll-limb" x1="${n(hip[0])}" y1="${n(hip[1])}" x2="${n(knee[0])}" y2="${n(knee[1])}" stroke-width="${n(thigh)}"/>${quad}
+      <line class="doll-limb" x1="${n(knee[0])}" y1="${n(knee[1])}" x2="${n(ankle[0])}" y2="${n(ankle[1])}" stroke-width="${n(calf)}"/>
+      <rect class="doll-foot" x="${n(ankle[0] - 7)}" y="${base - 7}" width="19" height="7" rx="3"/>`;
+  }).join("");
+  const pecR = lerp(6, 16), pecY = shoY + lerp(12, 19);
+  const pecs = [-1, 1].map((sgn) =>
+    `<ellipse class="${muscleCls}" cx="${n(cx + sgn * lerp(9, 19))}" cy="${n(pecY)}" rx="${n(pecR)}" ry="${n(pecR * 0.72)}"/>`).join("");
+  const abs = m > 0.25 ? `<g class="doll-abs">${[0, 1, 2].map((i) => {
+      const y = pecY + pecR * 0.85 + 7 + i * 10;
+      return y < hipY - 5 ? `<line x1="${n(cx - waistW * 0.62)}" y1="${n(y)}" x2="${n(cx + waistW * 0.62)}" y2="${n(y)}"/>` : "";
+    }).join("")}<line x1="${cx}" y1="${n(pecY + pecR * 0.7)}" x2="${cx}" y2="${n(hipY - 3)}"/></g>` : "";
+  const arms = [-1, 1].map((sgn) => {
+    const sho = [cx + sgn * shoW, shoY + 6];
+    const elbow = [mix(cx + sgn * (shoW + 8), cx + sgn * (shoW + 29)),
+      mix(shoY + height * 0.3, shoY - 3)];
+    const fist = [mix(cx + sgn * (shoW + 10), cx + sgn * (shoW + 14)),
+      mix(hipY + 13, shoY - 44)];
+    const deltR = lerp(7, 17);
+    const biceps = m > 0.3 && flex > 0.25
+      ? `<ellipse class="doll-muscle" cx="${n((sho[0] + elbow[0]) / 2)}" cy="${n((sho[1] + elbow[1]) / 2 - 4)}" rx="${n(upper * 0.42)}" ry="${n(upper * 0.42)}"/>` : "";
+    return `<line class="doll-limb" x1="${n(sho[0])}" y1="${n(sho[1])}" x2="${n(elbow[0])}" y2="${n(elbow[1])}" stroke-width="${n(upper)}"/>${biceps}
+      <line class="doll-limb" x1="${n(elbow[0])}" y1="${n(elbow[1])}" x2="${n(fist[0])}" y2="${n(fist[1])}" stroke-width="${n(fore)}"/>
+      <circle class="${muscleCls}" cx="${n(sho[0])}" cy="${n(sho[1])}" r="${n(deltR)}"/>
+      <circle class="doll-fist" cx="${n(fist[0])}" cy="${n(fist[1])}" r="${n(lerp(6, 9))}"/>`;
+  }).join("");
+  const medal = s.medal ? `<g class="doll-medal medal-${s.medal}" aria-hidden="true">
+    <polygon points="${cx - 9},${n(hipY - 18)} ${cx - 2},${n(hipY - 13)} ${cx - 6},${n(hipY + 4)} ${cx - 14},${n(hipY - 2)}"/>
+    <polygon points="${cx + 9},${n(hipY - 18)} ${cx + 2},${n(hipY - 13)} ${cx + 6},${n(hipY + 4)} ${cx + 14},${n(hipY - 2)}"/>
+    <circle cx="${cx}" cy="${n(hipY - 16)}" r="13"/><circle class="doll-medal-inner" cx="${cx}" cy="${n(hipY - 16)}" r="9"/>
+    <text x="${cx}" y="${n(hipY - 11)}" text-anchor="middle">${s.visualLevel}</text></g>` : "";
+  const crown = s.crown ? `<g class="doll-crown" aria-hidden="true">
+    <polygon points="${cx - 19},${n(headCy - headR - 2)} ${cx - 22},${n(headCy - headR - 20)} ${cx - 9},${n(headCy - headR - 9)} ${cx},${n(headCy - headR - 25)} ${cx + 9},${n(headCy - headR - 9)} ${cx + 22},${n(headCy - headR - 20)} ${cx + 19},${n(headCy - headR - 2)}"/>
+    <rect x="${cx - 20}" y="${n(headCy - headR - 3)}" width="40" height="7" rx="3"/>
+    ${[-13, 0, 13].map((dx) => `<circle class="doll-gem" cx="${cx + dx}" cy="${n(headCy - headR)}" r="2.6"/>`).join("")}</g>` : "";
+  const trapW = lerp(7, 21);
+  return `<svg class="doll-level-art level-${s.visualLevel}${s.elite ? " elite" : ""} ${extraClass}"
+    viewBox="0 0 180 210" role="img" aria-label="Bonequinho TE mais treinado, nível ${s.level}"
+    data-doll-level="${s.visualLevel}" data-muscle="${s.muscle}" data-flex="${s.flex}">
+    ${aura}<ellipse class="doll-shadow" cx="${cx}" cy="200" rx="${n(lerp(38, 62))}" ry="6"/>
+    <g class="doll-body">${legs}
+      <polygon class="doll-torso" points="${n(cx - shoW)},${n(shoY)} ${n(cx + shoW)},${n(shoY)} ${n(cx + waistW)},${n(hipY)} ${n(cx - waistW)},${n(hipY)}"/>
+      ${pecs}${abs}
+      <polygon class="doll-shorts" points="${n(cx - hipW)},${n(hipY - 8)} ${n(cx + hipW)},${n(hipY - 8)} ${n(cx + hipW + 4)},${n(hipY + 25)} ${cx + 7},${n(hipY + 25)} ${cx},${n(hipY + 11)} ${cx - 7},${n(hipY + 25)} ${n(cx - hipW - 4)},${n(hipY + 25)}"/>
+      <line class="doll-waistband" x1="${n(cx - hipW)}" y1="${n(hipY - 8)}" x2="${n(cx + hipW)}" y2="${n(hipY - 8)}"/>
+      ${arms}
+      <polygon class="doll-trap" points="${n(cx - trapW)},${n(shoY + 4)} ${n(cx + trapW)},${n(shoY + 4)} ${cx + 8},${n(headCy + headR - 2)} ${cx - 8},${n(headCy + headR - 2)}"/>
+      <circle class="doll-head" cx="${cx}" cy="${n(headCy)}" r="${n(headR)}"/>
+      <g class="doll-face"><circle cx="${cx - 5}" cy="${n(headCy - 2)}" r="1.7"/><circle cx="${cx + 5}" cy="${n(headCy - 2)}" r="1.7"/>
+      <path d="M${cx - 8} ${n(headCy - 6)} L${cx - 2} ${n(headCy - 7)} M${cx + 8} ${n(headCy - 6)} L${cx + 2} ${n(headCy - 7)}"/>
+      ${flex > 0.6 ? `<path d="M${cx - 6} ${n(headCy + 4)} Q${cx} ${n(headCy + 10)} ${cx + 6} ${n(headCy + 4)}"/>`
+        : `<path d="M${cx - 4} ${n(headCy + 7)} L${cx + 4} ${n(headCy + 7)}"/>`}</g>
+      ${medal}${crown}</g>
+  </svg>`;
+}
+/* Card de gamificação na capa do aluno (só na capa, nunca no treino). */
 function renderGamificationCard() {
   const g = state.gamification.data;
   if (!g) return "";
@@ -1665,6 +1747,7 @@ function renderGamificationCard() {
   return `<section class="card gam-card" aria-label="Teu progresso: nível ${g.level}, ${esc(g.title)}">
     <div class="gam-head">
       <div class="gam-level"><span class="gam-kicker">Teu nível</span><strong>Nível ${g.level}</strong><span class="gam-title">${esc(g.title)}</span></div>
+      ${dollLevelArt(g.level, "gam-doll")}
       <div class="gam-streak" aria-label="${g.streak} ${g.streak === 1 ? "semana" : "semanas"} de sequência"><span>🔥 ${g.streak} ${g.streak === 1 ? "semana" : "semanas"}</span><span>de sequência</span></div>
     </div>
     <div class="progress gam-progress" role="progressbar" aria-label="${g.xp} pontos, faltam ${g.xpToNext} pontos para o nível ${g.nextLevel}" aria-valuemin="${g.levelXp}" aria-valuemax="${g.nextLevelXp}" aria-valuenow="${g.xp}"><div style="width:${g.progressPct}%"></div></div>
@@ -1688,24 +1771,25 @@ function renderSummaryXp(summary) {
 }
 /* Animação +pontos TE (aprovada 02/01/2027, referência jogos/+XP):
    selo com halter estoura no centro, flutua subindo e some em ~2,5 s;
-   subir de nível ganha selo maior depois. pointer-events:none — nunca
-   bloqueia o toque. "Reduzir movimento" do aparelho: selo parado breve. */
+   subir de nível ganha o bonequinho mais treinado do nível novo
+   (evoluções 1–10) num selo maior depois. pointer-events:none —
+   nunca bloqueia o toque. "Reduzir movimento": selo parado breve. */
 function showPointsGain(before, after) {
   const diff = gamGainBreakdown(before, after);
   if (!diff.gain || typeof document === "undefined") return false;
   const reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
-  const dumbbell = `<svg viewBox="0 0 64 24" aria-hidden="true"><rect x="2" y="7" width="7" height="10" rx="2"/><rect x="11" y="4" width="7" height="16" rx="2"/><rect x="18" y="10" width="28" height="4"/><rect x="46" y="4" width="7" height="16" rx="2"/><rect x="55" y="7" width="7" height="10" rx="2"/></svg>`;
-  const seal = (cls, main, sub) => {
+  const dumbbell = `<svg class="points-dumbbell" viewBox="0 0 64 24" aria-hidden="true"><rect x="2" y="7" width="7" height="10" rx="2"/><rect x="11" y="4" width="7" height="16" rx="2"/><rect x="18" y="10" width="28" height="4"/><rect x="46" y="4" width="7" height="16" rx="2"/><rect x="55" y="7" width="7" height="10" rx="2"/></svg>`;
+  const seal = (cls, main, sub, art = dumbbell) => {
     const el = document.createElement("div");
     el.className = `points-gain ${cls}${reduced ? " reduced" : ""}`;
     el.setAttribute("role", "status");
     el.setAttribute("aria-live", "polite");
-    el.innerHTML = `<div class="points-gain-seal">${dumbbell}
+    el.innerHTML = `<div class="points-gain-seal">${art}
       <strong>${main}</strong>${sub ? `<span>${sub}</span>` : ""}
       ${reduced ? "" : `<i class="spark s1"></i><i class="spark s2"></i><i class="spark s3"></i><i class="spark s4"></i><i class="spark s5"></i><i class="spark s6"></i>`}
       </div>`;
     document.body.appendChild(el);
-    setTimeout(() => el.remove(), reduced ? 1600 : 2600);
+    setTimeout(() => el.remove(), reduced ? 1600 : cls ? 3700 : 2600);
   };
   const sub = diff.parts.length > 1
     ? diff.parts.map(part => `${part.label} +${part.points}`).join(" · ")
@@ -1713,7 +1797,8 @@ function showPointsGain(before, after) {
   seal("", `+${diff.gain} PONTOS TE`, sub);
   if (diff.levelUp) {
     setTimeout(() => seal("level-up", `NÍVEL ${diff.level}!`,
-      esc(diff.title || "")), reduced ? 1700 : 2400);
+      `${esc(diff.title || "")} · novo título`,
+      dollLevelArt(diff.level, "level-up-doll")), reduced ? 1700 : 2400);
   }
   return true;
 }
@@ -2104,6 +2189,22 @@ function gamGainBreakdown(before, after) {
   return {gain, parts,
     levelUp: Boolean(before) && after.level > (before.level || 1),
     level: after.level, title: after.title};
+}
+/* Estágio visual do bonequinho por nível (1–10; acima do 10 mantém
+   a forma máxima Elite TE): massa e pose de força sobem em degraus,
+   aura a partir do 5, medalha bronze/prata/ouro nos 8/9/10 e coroa
+   no Elite. Mesmos valores da folha de evoluções aprovada. */
+function gamDollStage(level) {
+  const lvl = Math.max(1, Math.round(Number(level) || 1));
+  const v = Math.min(10, lvl);
+  const muscle = [0, 0.08, 0.17, 0.27, 0.4, 0.52, 0.64, 0.77, 0.89, 1][v - 1];
+  const flex = [0, 0, 0.05, 0.12, 0.32, 0.48, 0.62, 0.8, 0.92, 1][v - 1];
+  return {
+    level: lvl, visualLevel: v, elite: v >= 10,
+    title: GAM_LEVELS[v - 1].title, muscle, flex,
+    aura: v >= 5, crown: v >= 10,
+    medal: v === 8 ? "bronze" : v === 9 ? "silver" : v >= 10 ? "gold" : null
+  };
 }
 /* GAMIFICATION-END */
 

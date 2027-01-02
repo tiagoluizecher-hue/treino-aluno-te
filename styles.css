@@ -686,11 +686,44 @@ html.student-cards-snap .exercise.in-group{min-height:0;padding-bottom:14px;scro
 h1,h2,h3{hyphens:none;overflow-wrap:normal}
 .btn,.badge,.tab{line-height:1.2;text-wrap:balance;hyphens:none}
 .gam-card{padding:14px}
-.gam-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:12px}
+.gam-head{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;gap:12px}
 .gam-level{display:grid;justify-items:start;gap:1px;min-width:0}
 .gam-kicker{color:var(--faint);font-size:.7rem;font-weight:900;letter-spacing:.09em;text-transform:uppercase;white-space:nowrap}
 .gam-level strong{font-size:clamp(1.45rem,7vw,1.8rem);line-height:1.05;white-space:nowrap}
 .gam-title{color:var(--red-text);font-size:1rem;font-weight:900;line-height:1.2;white-space:nowrap}
+/* Bonequinho TE evoluindo (volta pros bonecos): cinza anatômico,
+   short preto, músculos vermelhos; massa/pose sobem nos níveis
+   1–10, aura do 5, medalha 8/9/10 e coroa no Elite TE. */
+.doll-level-art{display:block;overflow:visible}
+.gam-doll{width:74px;height:88px;margin-top:-8px}
+.doll-shadow{fill:rgba(0,0,0,.45)}
+.doll-aura ellipse{fill:rgba(245,179,1,.08)}
+.doll-aura line{stroke:rgba(245,179,1,.5);stroke-width:2.4;stroke-linecap:round}
+.doll-limb{stroke:#b2b2b8;fill:none;stroke-linecap:round}
+.doll-torso,.doll-trap{fill:#b2b2b8;stroke:#46464e;stroke-width:1.6;stroke-linejoin:round}
+.doll-muscle{fill:var(--red-bright,#e01f26);stroke:#7a0d14;stroke-width:1}
+.doll-pec-gray{fill:#808088}
+.doll-abs line{stroke:#64646c;stroke-width:1.5;stroke-linecap:round}
+.doll-shorts{fill:#121214;stroke:#46464e;stroke-width:1.6;stroke-linejoin:round}
+.doll-waistband{stroke:var(--red-bright,#e01f26);stroke-width:3;stroke-linecap:round}
+.doll-fist,.doll-head{fill:#d8d8de;stroke:#46464e;stroke-width:1.6}
+.doll-foot{fill:#808088;stroke:#46464e;stroke-width:1.2}
+.doll-face circle{fill:#1e1e22}
+.doll-face path{fill:none;stroke:#1e1e22;stroke-width:1.7;stroke-linecap:round}
+.doll-medal polygon{fill:var(--red-bright,#e01f26)}
+.doll-medal circle{stroke:#5a3000;stroke-width:1.6}
+.doll-medal .doll-medal-inner{fill:none;stroke:rgba(255,240,170,.9);stroke-width:1.4}
+.doll-medal text{fill:#5a3000;font-size:13px;font-weight:950}
+.doll-medal.medal-bronze circle{fill:#cd7f32}
+.doll-medal.medal-silver circle{fill:#dce1e8}
+.doll-medal.medal-gold circle{fill:#f5b301}
+.doll-crown polygon,.doll-crown rect{fill:#f5b301;stroke:#5a3000;stroke-width:1.5;stroke-linejoin:round}
+.doll-crown .doll-gem{fill:var(--red-bright,#e01f26);stroke:none}
+.doll-level-art.elite{filter:drop-shadow(0 0 7px rgba(245,179,1,.55))}
+.gam-doll .doll-body{transform-box:fill-box;transform-origin:50% 100%;animation:doll-breathe 2.4s ease-in-out infinite}
+.gam-doll .doll-aura{transform-box:fill-box;transform-origin:center;animation:doll-rays 9s linear infinite}
+@keyframes doll-breathe{0%,100%{transform:scale(1)}50%{transform:scale(1.025)}}
+@keyframes doll-rays{to{transform:rotate(360deg)}}
 .gam-streak{display:grid;justify-items:end;padding:7px 10px;border:1px solid var(--line-soft);border-radius:14px;background:var(--surface-2);font-size:.82rem;font-weight:900;line-height:1.25;text-align:right;white-space:normal}
 .gam-streak span{white-space:nowrap}
 .gam-progress{margin:12px 0 8px}
@@ -720,8 +753,9 @@ h1,h2,h3{hyphens:none;overflow-wrap:normal}
   .student-main-row>.row{justify-content:flex-end}
 }
 @media(max-width:380px){
-  .gam-head{gap:8px}
-  .gam-streak{padding:6px 8px;font-size:.76rem}
+  .gam-head{gap:7px}
+  .gam-doll{width:60px;height:72px}
+  .gam-streak{padding:6px 7px;font-size:.72rem}
   .gam-title{font-size:.92rem}
 }
 /* Secundário cede antes do título em telas estreitas. */
@@ -749,6 +783,12 @@ h1,h2,h3{hyphens:none;overflow-wrap:normal}
 .points-gain.level-up .points-gain-seal{padding:24px 34px;border-color:#f5b301;box-shadow:0 12px 44px rgba(0,0,0,.55),0 0 26px rgba(245,179,1,.5)}
 .points-gain.level-up .points-gain-seal strong{font-size:clamp(2.2rem,11vw,3.2rem);color:#ffd34d}
 .points-gain.level-up .points-gain-seal svg{fill:#f5b301;width:80px;height:30px}
+.points-gain.level-up .points-gain-seal svg.doll-level-art{width:150px;height:176px;fill:none}
+.level-up-doll .doll-body{transform-box:fill-box;transform-origin:50% 100%;animation:doll-evolve 1.15s cubic-bezier(.2,.9,.3,1) both}
+.level-up-doll .doll-aura{transform-box:fill-box;transform-origin:center;animation:doll-rays 3.2s linear infinite}
+.level-up-doll .doll-medal{animation:doll-medal-drop .7s cubic-bezier(.2,.9,.3,1) .25s both}
+@keyframes doll-evolve{0%{transform:scale(.62)}45%{transform:scale(1.12)}70%{transform:scale(.97)}100%{transform:scale(1)}}
+@keyframes doll-medal-drop{0%{opacity:0;transform:translateY(-26px)}100%{opacity:1;transform:translateY(0)}}
 .points-gain .spark{position:absolute;width:7px;height:7px;border-radius:50%;background:#ffd34d;opacity:0;animation:points-spark 1.1s ease-out .12s forwards}
 .points-gain .spark.s1{left:12%;top:16%;--dx:-34px;--dy:-30px}
 .points-gain .spark.s2{right:12%;top:14%;--dx:36px;--dy:-28px;background:var(--red-bright,#e01f26)}
@@ -773,4 +813,5 @@ h1,h2,h3{hyphens:none;overflow-wrap:normal}
 @media (prefers-reduced-motion: reduce){
   .points-gain-seal{animation:points-fade 1.5s ease forwards}
   .points-gain .spark{display:none}
+  .doll-body,.doll-aura,.doll-medal{animation:none!important}
 }
