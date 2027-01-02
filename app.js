@@ -101,6 +101,182 @@ function tePrescMove(items, from, to) {
   out.splice(target, 0, moved);
   return out;
 }
+/* Grupos (bi-set/tri-set/grupo, 02/01/2027): exercícios consecutivos
+   com o mesmo biset_group (2+ = um bloco unido; 2 = BI-SET, 3 =
+   TRI-SET, 4+ = GRUPO). Sem descanso entre os exercícios do bloco: o
+   descanso único do bloco é o rest_seconds do ÚLTIMO exercício dele
+   (editável no rodapé do bloco); os demais gravam rest_seconds 0 ao
+   aprovar. Exercício sozinho com grupo não é bloco. */
+function teGroupLabel(size) {
+  if (size === 2) return "BI-SET";
+  if (size === 3) return "TRI-SET";
+  return "GRUPO";
+}
+function teExerciseBlocks(items) {
+  const list = Array.isArray(items) ? items : [];
+  const units = [];
+  let i = 0;
+  while (i < list.length) {
+    const group = list[i]?.biset_group;
+    if (group !== null && group !== undefined &&
+        String(group).trim() !== "") {
+      let j = i + 1;
+      while (j < list.length &&
+             String(list[j]?.biset_group ?? "") === String(group)) j++;
+      if (j - i >= 2) {
+        units.push({type: "group", start: i, end: j, size: j - i,
+          items: list.slice(i, j), group, label: teGroupLabel(j - i),
+          restSeconds: Math.max(0, Number(list[j - 1].rest_seconds) || 0)});
+        i = j;
+        continue;
+      }
+    }
+    units.push({type: "single", start: i, end: i + 1, size: 1,
+      items: [list[i]], group: null, label: null,
+      restSeconds: Math.max(0, Number(list[i]?.rest_seconds) || 0)});
+    i++;
+  }
+  return units;
+}
+/* Normaliza o rascunho: grupos renumerados 1,2,3… na ordem, grupo
+   sozinho desfeito e descanso só no último exercício de cada bloco
+   (os outros 0). É o formato que aprovar grava em workout_exercises. */
+function tePrescNormalizeGroups(items) {
+  const out = [];
+  let nextGroup = 1;
+  for (const unit of teExerciseBlocks(items)) {
+    if (unit.type === "group") {
+      const rest = unit.items[unit.size - 1].rest_seconds;
+      unit.items.forEach((it, k) => out.push({...it,
+        biset_group: nextGroup,
+        rest_seconds: k === unit.size - 1 ? rest : 0}));
+      nextGroup++;
+    } else {
+      out.push({...unit.items[0], biset_group: ""});
+    }
+  }
+  return out;
+}
+function tePrescUnitAt(items, index) {
+  const units = teExerciseBlocks(items);
+  const unitIndex = units.findIndex((u) => index >= u.start && index < u.end);
+  return {units, unitIndex, unit: units[unitIndex] || null};
+}
+/* Agrupa a unidade do exercício com a unidade seguinte (avulso+avulso,
+   avulso entra no grupo abaixo, próximo entra no grupo, dois grupos
+   se juntam). Descanso do bloco: se um dos lados já é grupo, fica o
+   descanso daquele grupo; avulso+avulso fica o descanso do segundo
+   (o que valia depois dele), ou o do primeiro se o segundo for 0. */
+function tePrescGroupWithNext(items, index) {
+  const {units, unitIndex, unit} = tePrescUnitAt(items, index);
+  const next = units[unitIndex + 1];
+  if (!unit || !next) return tePrescNormalizeGroups(items);
+  const rest = unit.type === "group" ? unit.restSeconds
+    : next.type === "group" ? next.restSeconds
+    : next.restSeconds > 0 ? next.restSeconds : unit.restSeconds;
+  const merged = [...unit.items, ...next.items].map((it, k, arr) => ({
+    ...it, biset_group: "__grupo-novo__",
+    rest_seconds: k === arr.length - 1 ? rest : it.rest_seconds}));
+  return tePrescNormalizeGroups([
+    ...items.slice(0, unit.start), ...merged, ...items.slice(next.end)]);
+}
+/* Desagrupa o bloco inteiro: cada exercício volta a avulso, com o
+   descanso do bloco (ou 90s se o bloco estava sem descanso). */
+function tePrescUngroup(items, index) {
+  const {unit} = tePrescUnitAt(items, index);
+  if (!unit || unit.type !== "group") return tePrescNormalizeGroups(items);
+  const rest = unit.restSeconds > 0 ? unit.restSeconds : 90;
+  const freed = unit.items.map((it) => ({...it, biset_group: "",
+    rest_seconds: Number(it.rest_seconds) > 0 ? it.rest_seconds : rest}));
+  return tePrescNormalizeGroups([
+    ...items.slice(0, unit.start), ...freed, ...items.slice(unit.end)]);
+}
+/* Tira um exercício do grupo sem desfazer o resto: ele sai e fica
+   logo depois do bloco (o grupo continua unido); num bi-set, tirar
+   um desfaz o par e a ordem fica como está. */
+function tePrescLeaveGroup(items, index) {
+  const {unit} = tePrescUnitAt(items, index);
+  if (!unit || unit.type !== "group") return tePrescNormalizeGroups(items);
+  const rest = unit.restSeconds > 0 ? unit.restSeconds : 90;
+  const leaving = {...items[index], biset_group: "",
+    rest_seconds: Number(items[index].rest_seconds) > 0
+      ? items[index].rest_seconds : rest};
+  if (unit.size === 2) {
+    const other = unit.items.find((it) => it !== items[index]);
+    const freedOther = {...other, biset_group: "",
+      rest_seconds: Number(other.rest_seconds) > 0
+        ? other.rest_seconds : rest};
+    const pair = index === unit.start
+      ? [leaving, freedOther] : [freedOther, leaving];
+    return tePrescNormalizeGroups([
+      ...items.slice(0, unit.start), ...pair, ...items.slice(unit.end)]);
+  }
+  const remaining = unit.items.filter((_, k) => unit.start + k !== index)
+    .map((it, k, arr) => ({...it,
+      rest_seconds: k === arr.length - 1 ? unit.restSeconds
+        : it.rest_seconds}));
+  return tePrescNormalizeGroups([
+    ...items.slice(0, unit.start), ...remaining, leaving,
+    ...items.slice(unit.end)]);
+}
+/* Remove um exercício do rascunho: se era o último do bloco, o novo
+   último herda o descanso do bloco; se sobrar um só, ele desagrupa. */
+function tePrescRemoveItem(items, index) {
+  const {unit} = tePrescUnitAt(items, index);
+  if (!unit) return tePrescNormalizeGroups(items);
+  let rest = unit.items.map((it) => ({...it}));
+  rest.splice(index - unit.start, 1);
+  if (unit.type === "group" && rest.length === 1) {
+    rest = [{...rest[0], biset_group: "",
+      rest_seconds: Number(rest[0].rest_seconds) > 0
+        ? rest[0].rest_seconds
+        : unit.restSeconds > 0 ? unit.restSeconds : 90}];
+  } else if (unit.type === "group" && rest.length >= 2) {
+    rest[rest.length - 1] = {...rest[rest.length - 1],
+      rest_seconds: unit.restSeconds};
+  }
+  return tePrescNormalizeGroups([
+    ...items.slice(0, unit.start), ...rest, ...items.slice(unit.end)]);
+}
+/* Adiciona um exercício novo ao fim do grupo (descanso do bloco
+   continua o mesmo, agora gravado no exercício que entrou). */
+function tePrescInsertIntoGroup(items, index, newItem) {
+  const {unit} = tePrescUnitAt(items, index);
+  if (!unit || unit.type !== "group") {
+    return tePrescNormalizeGroups([...(items || []), newItem]);
+  }
+  const inserted = {...newItem, biset_group: unit.group,
+    rest_seconds: unit.restSeconds};
+  return tePrescNormalizeGroups([
+    ...items.slice(0, unit.end), inserted, ...items.slice(unit.end)]);
+}
+/* Reordena dentro do grupo (↑/↓ do subcard): o descanso do bloco
+   fica com o bloco, não com o exercício que saiu da última posição. */
+function tePrescMoveWithinGroup(items, index, dir) {
+  const {unit} = tePrescUnitAt(items, index);
+  if (!unit || unit.type !== "group") return tePrescNormalizeGroups(items);
+  const pos = index - unit.start;
+  const target = pos + dir;
+  if (target < 0 || target >= unit.size)
+    return tePrescNormalizeGroups(items);
+  const members = unit.items.map((it) => ({...it}));
+  [members[pos], members[target]] = [members[target], members[pos]];
+  members[members.length - 1] = {...members[members.length - 1],
+    rest_seconds: unit.restSeconds};
+  return tePrescNormalizeGroups([
+    ...items.slice(0, unit.start), ...members, ...items.slice(unit.end)]);
+}
+/* Move uma unidade inteira (card avulso ou bloco) entre as unidades:
+   arrastar pela alça e ↑/↓ do avulso nunca partem um grupo. */
+function tePrescMoveUnit(items, fromUnit, toUnit) {
+  const units = teExerciseBlocks(items);
+  if (fromUnit < 0 || fromUnit >= units.length)
+    return tePrescNormalizeGroups(items);
+  const target = Math.max(0, Math.min(units.length - 1, toUnit));
+  const [moved] = units.splice(fromUnit, 1);
+  units.splice(target, 0, moved);
+  return tePrescNormalizeGroups(units.flatMap((u) => u.items));
+}
 /* Equivalentes: mesmo grupamento primeiro, padrão/família do nome
    (palavras em comum), com GIF antes de sem GIF. Busca livre ("buscar
    outro") filtra a biblioteca inteira pelo nome. */
@@ -150,6 +326,12 @@ function tePrescValidate(items) {
       if (!Number.isInteger(g) || g < 1)
         errors.push(`Exercício ${n}: bloco deve ser número a partir de 1 ou vazio.`);
     }
+  });
+  /* Grupo precisa de 2+ exercícios seguidos; sozinho não é bloco. */
+  teExerciseBlocks(items).forEach((unit) => {
+    if (unit.type === "single" &&
+        String(unit.items[0]?.biset_group ?? "").trim() !== "")
+      errors.push(`Exercício ${unit.start + 1}: grupo com um exercício só — agrupe com o vizinho ou desagrupe.`);
   });
   return errors;
 }
@@ -244,15 +426,14 @@ function seedDemoDb() {
     microcycle_name:"Corretivo de fortalecimento",microcycle_starts_on:"2027-01-04",microcycle_ends_on:"2027-02-12",
     objective:"Força, resistência, preparação articular",warmup:"Mobilidade de quadril e ombros",
     cardio_weekly_minutes:100,mobility:null,active:true,sort_order:1};
-  /* biset_group: mesmo número em exercícios consecutivos = bloco com
-     fluxo automático (2 = bi-set, 3 = tri-set, 4+ = superset/circuito;
-     ver nextAfterRpe). null = fora de bloco. O descanso cadastrado de
-     cada exercício é o intervalo até o próximo do bloco (sumô 0s =
-     direto para a abdutora); o do último é o intervalo da volta. */
+  /* biset_group: mesmo número em exercícios consecutivos = bloco unido
+     (2 = BI-SET, 3 = TRI-SET, 4+ = GRUPO; ver nextAfterRpe). null =
+     fora de bloco. Sem descanso entre os exercícios do bloco: o
+     descanso único é o rest_seconds do último (os demais 0). */
   const daianeRows = [
     [3,"10",0,1,"Bi-set com a cadeira abdutora. PSE alvo 7–8, RIR alvo 2–3."],
     [3,"12",60,1,"Bi-set com o agachamento sumô. PSE alvo 7–8, RIR alvo 2–3."],
-    [4,"10",60,2,"Bi-set com a panturrilha em pé."],
+    [4,"10",0,2,"Bi-set com a panturrilha em pé."],
     [4,"20",60,2,"Bi-set com o stiff."],
     [4,"15",60,null,"PSE alvo 7–8."],
     [4,"12",60,null,null]
@@ -490,9 +671,10 @@ const state = {
   assessmentMetric: "weight",
   restEndsAt: null,
   restTotal: 0,
-  /* Intervalo dentro de bloco (bi/tri/superset/circuito): contado por
-     inteiro, sem botão Pular e sem liberar o próximo início antes do
-     sinal. Fora de bloco, o descanso segue como antes (com Pular). */
+  /* Descanso do bloco (bi-set/tri-set/grupo): só ao fim da volta, no
+     último exercício, contado por inteiro, sem botão Pular e sem
+     liberar o próximo início antes do sinal. Entre os exercícios do
+     bloco não há descanso. Fora de bloco, como antes (com Pular). */
   restLock: false,
   restTargetName: null,
   adminUser: null,
@@ -542,6 +724,7 @@ const state = {
   prescStudentId: null, prescWorkoutId: null, prescDraft: null,
   prescSwapKey: null, prescEditingKey: null,
   prescSwapSearch: "", prescAddSearch: "",
+  prescGroupAddKey: null, prescGroupAddSearch: "",
   selectedSubmissionId: null, formLinkGestId: null, formChecked: null
 };
 
@@ -652,13 +835,13 @@ function exerciseSetProgress(ex) {
 }
 /* BISET-NAV-START — funções puras, sem DOM, testadas em tests/biset-nav.test.mjs.
    Bloco agrupado = sequência de 2+ exercícios consecutivos com o mesmo
-   biset_group (não nulo): 2 = bi-set, 3 = tri-set, 4+ = superset/circuito.
+   biset_group (não nulo): 2 = BI-SET, 3 = TRI-SET, 4+ = GRUPO.
    O fluxo é o mesmo para todos. Exercício sozinho com grupo, ou sem grupo,
    segue o fluxo comum, sem navegação automática. */
 function blockLabelFor(size) {
-  if (size === 2) return "Bi-set";
-  if (size === 3) return "Tri-set";
-  return "Bloco";
+  if (size === 2) return "BI-SET";
+  if (size === 3) return "TRI-SET";
+  return "GRUPO";
 }
 function blockFor(exercises, index) {
   const list = Array.isArray(exercises) ? exercises : [];
@@ -693,16 +876,17 @@ const bisetPairFor = blockFor;
    doneCounts = séries feitas por exercício JÁ incluindo a que acabou.
    - Dentro do bloco: vai ao próximo exercício do bloco com série pendente
      (na ordem; ao fechar a volta, retorna ao primeiro pendente do bloco).
-     O intervalo é sempre o descanso cadastrado do exercício que acabou —
-     entre um exercício e outro dentro do bloco e, no último, o intervalo
-     da volta. Quem chama conta esse intervalo e só libera o próximo
-     início quando ele termina (0 = direto, sem espera).
+     SEM descanso entre os exercícios do bloco (restSeconds 0 = direto):
+     o descanso único do bloco — rest_seconds do último exercício dele —
+     só conta ao fechar a volta ou o bloco inteiro. Quem chama conta esse
+     descanso e só libera o próximo início quando ele termina.
    - Bloco fechado (todos completos) -> avança ao próximo exercício com
-     série pendente depois do bloco (targetId null se não houver).
+     série pendente depois do bloco (targetId null se não houver), com o
+     descanso do bloco contando.
    - Fora de bloco ou ajuste de esforço -> fica onde está (fluxo atual;
      quem chama não mexe no descanso, que já começou ao concluir).
    - Só este exercício ainda pendente no bloco (séries em número desigual
-     ou ordem manual): fica neste, com o intervalo dele. */
+     ou ordem manual): fica neste, com o descanso do bloco. */
 function nextAfterRpe(exercises, doneCounts, currentId, options = {}) {
   const list = Array.isArray(exercises) ? exercises : [];
   const index = list.findIndex((e) => e.id === currentId);
@@ -720,8 +904,12 @@ function nextAfterRpe(exercises, doneCounts, currentId, options = {}) {
   const done = (e) => Math.max(0, Number(doneCounts?.[e.id] || 0));
   const pending = (e) => done(e) < Math.max(0, Number(e.sets || 0));
   const restOf = (e) => Math.max(0, Number(e.rest_seconds || 0));
+  /* Descanso único do bloco: o do último exercício dele. Os descansos
+     cadastrados nos demais exercícios do bloco são ignorados aqui
+     (dados antigos podem ter valor neles; aprovar no Prescrever zera). */
+  const blockRest = restOf(block.members[block.size - 1]);
   const base = {
-    restSeconds: restOf(current), applyRest: true,
+    restSeconds: blockRest, applyRest: true,
     inBlock: true, inBiset: true,
     blockSize: block.size, blockLabel: block.label
   };
@@ -732,6 +920,9 @@ function nextAfterRpe(exercises, doneCounts, currentId, options = {}) {
     const wraps = block.members.indexOf(target) < pos;
     return {
       ...base,
+      /* Direto ao próximo do bloco, sem descanso; o descanso do bloco
+         só conta quando a volta fecha (retorno ao início). */
+      restSeconds: wraps ? blockRest : 0,
       type: wraps ? "block-return" : "block-next",
       reason: wraps ? "return-to-block-start" : "go-to-next-in-block",
       targetId: target.id, blockComplete: false, pairComplete: false
@@ -1020,8 +1211,8 @@ function renderStudent() {
 
   ${renderWorkoutGuide(workout)}
 
-  <section class="exercise-blocks" aria-label="Exercícios do treino, cards inteiros um por exercício">
-    ${workout.exercises.map((ex, idx) => renderExercise(ex, idx)).join("")}
+  <section class="exercise-blocks" aria-label="Exercícios do treino, cards inteiros; bi-set, tri-set e grupo num bloco unido">
+    ${renderExerciseBlocks(workout)}
   </section>
 
   <section class="card finish-card student-snap-block">
@@ -1065,26 +1256,51 @@ function exerciseThumb(ex, cls="") {
   return `<button type="button" class="ex-thumb ${cls}" data-action="zoom-gif" data-src="${esc(ex.gif_url)}" data-name="${esc(ex.name)}" aria-label="Ampliar GIF de ${esc(ex.name)}"><img src="${esc(ex.gif_url)}" alt="GIF de ${esc(ex.name)}" loading="lazy" decoding="async"></button>`;
 }
 
-function renderExercise(ex, idx) {
+/* Exercícios do aluno em unidades: avulso é o card inteiro de sempre;
+   bi-set/tri-set/grupo é UM bloco externo unido (borda vermelha TE,
+   selo do grupo), com os exercícios como subcards numerados na
+   sequência 1→2→3, sem descanso entre eles e descanso único ao fim
+   do bloco. Séries/reps/carga/PSE continuam por exercício. */
+function renderExerciseBlocks(workout) {
+  return teExerciseBlocks(workout.exercises).map((unit) => {
+    if (unit.type === "single")
+      return renderExercise(unit.items[0], unit.start, null);
+    const sequence = unit.items.map((_, k) => k + 1).join(" → ");
+    return `<section class="exercise-group" aria-label="${unit.label}: ${unit.items.map((e) => esc(e.name)).join(", ")}. Sem descanso entre eles; descanso de ${fmtTime(unit.restSeconds)} só ao fim do bloco.">
+      <div class="exercise-group-head">
+        <span class="badge red exercise-group-badge">${unit.label}</span>
+        <span class="exercise-group-seq">${sequence}</span>
+        <span class="small muted">sem descanso entre eles</span>
+      </div>
+      ${unit.items.map((ex, k) => `
+        ${k > 0 ? `<div class="exercise-group-next" aria-hidden="true">↓ sem descanso — direto para o ${k + 1}</div>` : ""}
+        ${renderExercise(ex, unit.start + k, {
+          label: unit.label, size: unit.size, position: k + 1,
+          restSeconds: unit.restSeconds, isLast: k === unit.size - 1})}`).join("")}
+      <div class="exercise-group-foot">Descanso do bloco: <strong>${fmtTime(unit.restSeconds)}</strong> — só depois do último exercício (${unit.size}), ao fechar cada volta.</div>
+    </section>`;
+  }).join("");
+}
+
+function renderExercise(ex, idx, group = null) {
   const load = state.session?.loads?.[ex.id] ?? state.loadDrafts[ex.id] ?? teInitialLoadKg(ex);
   const progress = exerciseSetProgress(ex);
-  const pair = blockFor(currentWorkout()?.exercises || [], idx);
   const isNext = state.session?.focusWeId === ex.id;
 
-  return `<article class="card exercise ${progress.complete ? "done" : ""} ${progress.runningNumber ? "running" : ""} ${isNext ? "biset-next" : ""}" id="exercise-${ex.id}">
+  return `<article class="card exercise ${group ? "in-group" : ""} ${progress.complete ? "done" : ""} ${progress.runningNumber ? "running" : ""} ${isNext ? "biset-next" : ""}" id="exercise-${ex.id}">
     <div class="exercise-media">
       ${ex.gif_url ? `<img src="${esc(ex.gif_url)}" alt="GIF de ${esc(ex.name)}" data-action="zoom-gif" data-src="${esc(ex.gif_url)}" data-name="${esc(ex.name)}">` : (ex.video_url ? `<div class="card no-gif-video"><p class="small muted">Sem GIF neste exercício</p>${videoButton(ex)}</div>` : `<div class="card">Sem GIF neste exercício</div>`)}
       ${ex.gif_url || ex.video_url ? `<p class="small muted media-hint">${ex.gif_url ? `Toque no <span class="inline-chip chip-gif">GIF</span> para ampliar` : ""}${ex.gif_url && ex.video_url ? " ou em " : ex.video_url ? "Toque em " : ""}${ex.video_url ? `<span class="inline-chip chip-video">▶ Ver vídeo</span> para assistir à execução` : ""}.</p>` : ""}
     </div>
     <div>
       <div class="exercise-head">
-        <div class="badges"><span class="badge">Exercício ${idx + 1}</span><span class="badge">${esc(ex.muscle_group)}</span>${pair ? `<span class="badge red">${pair.label} ${pair.position} de ${pair.size}</span>` : ""}</div>
+        <div class="badges"><span class="badge">Exercício ${idx + 1}</span><span class="badge">${esc(ex.muscle_group)}</span>${group ? `<span class="badge red">${group.label} ${group.position} de ${group.size}</span>` : ""}</div>
         <h3>${esc(ex.name)}</h3>
       </div>
       <div class="exercise-metrics" aria-label="Séries, repetições, intervalo e carga">
         <div class="metric-item"><span>Séries</span><strong>${ex.sets}</strong></div>
         <div class="metric-item"><span>Reps</span><strong>${esc(ex.reps)}</strong></div>
-        <div class="metric-item"><span>Intervalo</span><strong>${fmtTime(ex.rest_seconds)}</strong></div>
+        <div class="metric-item"><span>Intervalo</span><strong>${group ? (group.isLast ? fmtTime(group.restSeconds) : "direto") : fmtTime(ex.rest_seconds)}</strong></div>
         <div class="metric-item metric-load">
           <label for="load-${ex.id}">Carga (kg)</label>
           <div class="loadbox compact-loadbox">
@@ -4748,7 +4964,10 @@ function renderTreinoTab(entry) {
   return `
   <section aria-label="Treinos do aluno">
     <div class="row spread"><h3>Treinos do aluno</h3>
-    <button type="button" class="btn red small" data-action="create-workout">Novo treino</button></div>
+    <span class="row" style="gap:8px">
+    ${workout ? `<button type="button" class="btn red small" data-action="open-prescrever" data-student-id="${entry.studentId}" data-workout-id="${workout.id}">Prescrever em cards (grupos)</button>` : ""}
+    <button type="button" class="btn ghost small" data-action="create-workout">Novo treino</button></span></div>
+    <p class="small muted">Montar/ajustar o treino (arrastar cards, bi-set/tri-set/grupo, trocar equivalentes) é no <strong>Prescrever</strong>, salvando só ao aprovar. Abaixo ficam os campos do treino, a biblioteca e as sessões.</p>
     <div class="tabs">${studentWorkouts.map((w) =>
       `<button type="button" class="tab ${workout?.id === w.id ? "active" : ""}"
         data-action="select-admin-workout" data-id="${w.id}">${esc(w.name)}</button>`).join("")}</div>
@@ -4781,7 +5000,7 @@ function renderTreinoTab(entry) {
             <div><label>Carga kg</label><input type="number" step="0.5" min="0" data-we-field="prescribed_load_kg" data-id="${we.id}" value="${we.prescribed_load_kg ?? ""}"></div>
             <div><label>Descanso s</label><input type="number" min="0" step="5" data-we-field="rest_seconds" data-id="${we.id}" value="${we.rest_seconds}"></div>
             <div><label>Ordem</label><input type="number" data-we-field="sort_order" data-id="${we.id}" value="${we.sort_order}"></div>
-            <div><label>Bloco (grupo)</label><input type="number" min="1" step="1" data-we-field="biset_group" data-id="${we.id}" value="${we.biset_group ?? ""}" placeholder="—" title="Mesmo número em exercícios seguidos = bloco com fluxo automático: 2 = bi-set, 3 = tri-set, 4+ = superset/circuito. Vazio = fora de bloco."></div>
+            <div><label>Bloco (grupo)</label><input type="number" min="1" step="1" data-we-field="biset_group" data-id="${we.id}" value="${we.biset_group ?? ""}" placeholder="—" title="Mesmo número em exercícios seguidos = bloco unido: 2 = BI-SET, 3 = TRI-SET, 4+ = GRUPO, sem descanso entre eles e descanso único no último. Para montar grupos, prefira o Prescrever em cards. Vazio = fora de bloco."></div>
           </div>
           <div><label>Observações / PSE e RIR alvo</label><input data-we-field="notes" data-id="${we.id}" value="${esc(we.notes || "")}" placeholder="Ex.: PSE alvo 7–8, RIR alvo 2–3"></div>
           <button type="button" class="btn light small" data-action="remove-workout-exercise" data-id="${we.id}" style="margin-top:10px">Remover do treino</button>
@@ -5502,7 +5721,11 @@ function prescBuildDraft(studentId, workoutId) {
         rest_seconds: we.rest_seconds, notes: we.notes || "",
         biset_group: we.biset_group ?? ""};
     });
-  return {studentId, workoutId, items, dirty: false, notice: ""};
+  /* Rascunho já normalizado: grupos renumerados, descanso só no
+     último exercício de cada bloco (dados antigos podem ter descanso
+     nos demais; aprovar grava o formato novo). */
+  return {studentId, workoutId, items: tePrescNormalizeGroups(items),
+    dirty: false, notice: ""};
 }
 function prescEnsureDraft() {
   const d = state.adminData;
@@ -5528,13 +5751,26 @@ function prescEnsureDraft() {
 function prescExercise(id) {
   return (state.adminData.exercises || []).find((e) => e.id === id) || {};
 }
-function prescDoseLine(it) {
+/* group = {label, size, position, restSeconds, isLast} quando o
+   exercício está num bloco: sem descanso entre eles, descanso único
+   do bloco na linha do último. */
+function prescDoseLine(it, group = null) {
   const load = String(it.load ?? "").trim() === ""
     ? "carga em branco" : `${esc(it.load)} kg`;
   const rir = /RIR[^0-9]*([0-9][0-9–-]*)/i.exec(it.notes || "")?.[1];
-  return `${esc(it.sets)} × ${esc(it.reps)} • descanso ${esc(it.rest_seconds)}s` +
-    ` • ${load}${rir ? ` • RIR ${esc(rir)}` : ""}` +
-    `${String(it.biset_group ?? "").trim() !== "" ? ` • bloco ${esc(it.biset_group)}` : ""}`;
+  const rest = group
+    ? (group.isLast ? `descanso do bloco ${esc(it.rest_seconds)}s`
+      : "sem descanso")
+    : `descanso ${esc(it.rest_seconds)}s`;
+  return `${esc(it.sets)} × ${esc(it.reps)} • ${rest}` +
+    ` • ${load}${rir ? ` • RIR ${esc(rir)}` : ""}`;
+}
+function prescGroupInfoFor(items, index) {
+  const {unit} = tePrescUnitAt(items, index);
+  if (!unit || unit.type !== "group") return null;
+  const position = index - unit.start + 1;
+  return {label: unit.label, size: unit.size, position,
+    restSeconds: unit.restSeconds, isLast: position === unit.size};
 }
 /* Tab entre campos da dose (02/01/2027): digitar/Tab só atualiza o
    rascunho e a linha da dose no lugar, sem render() — recriar a tela
@@ -5544,7 +5780,12 @@ function prescSyncDoseUi(it) {
   const card = document.querySelector(
     `[data-presc-card="${CSS.escape(String(it.key))}"]`);
   const dose = card?.querySelector(".presc-dose");
-  if (dose) dose.innerHTML = prescDoseLine(it);
+  if (dose) {
+    const items = state.prescDraft?.items || [];
+    const index = items.findIndex((x) => x.key === it.key);
+    dose.innerHTML = prescDoseLine(it,
+      index >= 0 ? prescGroupInfoFor(items, index) : null);
+  }
   const status = document.querySelector(".presc-dirty-status");
   if (status) status.textContent =
     "Rascunho com alterações — aluno ainda não vê.";
@@ -5580,6 +5821,161 @@ function prescAddListHtml() {
     <button type="button" class="btn ghost small" data-action="presc-add"
       data-id="${e.id}">Adicionar</button></div>`).join("");
 }
+function prescGroupAddListHtml(groupKey) {
+  const list = tePrescSearch(state.adminData.exercises,
+    state.prescGroupAddSearch, 30);
+  if (!list.length)
+    return `<p class="small muted">Nenhum exercício com esse nome.</p>`;
+  return list.map((e) => `<div class="library-row">${exerciseThumb(e)}
+    <div class="ex-head-main"><strong>${esc(e.name)}</strong>
+    <span class="small muted">${esc(e.muscle_group)}${e.gif_url ? "" : " · sem GIF"}</span></div>
+    <button type="button" class="btn ghost small" data-action="presc-add-to-group"
+      data-group-key="${esc(groupKey)}" data-id="${e.id}">Adicionar ao grupo</button></div>`).join("");
+}
+/* Card de um exercício no Prescrever. ctx: {unit, unitIndex, units,
+   position} — avulso arrasta/move como unidade; subcard de grupo
+   reordena só dentro do bloco (↑/↓) e pode sair do grupo. */
+function prescCardHtml(it, i, ctx) {
+  const ex = prescExercise(it.exercise_id);
+  const editing = state.prescEditingKey === it.key;
+  const swapping = state.prescSwapKey === it.key;
+  const inGroup = ctx.unit.type === "group";
+  const group = inGroup ? prescGroupInfoFor(state.prescDraft.items, i) : null;
+  const nextUnit = ctx.units[ctx.unitIndex + 1];
+  const moveUpDisabled = inGroup ? ctx.position === 1 : ctx.unitIndex === 0;
+  const moveDownDisabled = inGroup
+    ? ctx.position === ctx.unit.size
+    : ctx.unitIndex === ctx.units.length - 1;
+  return `<article class="presc-card ${inGroup ? "presc-subcard" : ""}" data-presc-card="${esc(it.key)}">
+    <div class="presc-card-head">
+      ${inGroup
+        ? `<span class="presc-subnum" aria-label="${group.label} ${group.position} de ${group.size}">${group.position}</span>`
+        : `<button type="button" class="presc-handle" data-presc-drag="${esc(it.key)}"
+            aria-label="Arrastar para mover ${esc(ex.name || "exercício")}" title="Segure e arraste para mover">⋮⋮</button>`}
+      ${exerciseThumb(ex)}
+      <div class="ex-head-main">
+        <strong>${i + 1}. ${esc(ex.name || "Exercício removido")}</strong>
+        <span class="badge">${esc(ex.muscle_group || "")}</span>
+        ${inGroup ? `<span class="badge red">${group.label} ${group.position} de ${group.size}</span>` : ""}
+        <span class="small muted presc-dose">${prescDoseLine(it, group)}</span>
+        ${num(it.lastLoad) !== null && String(it.load ?? "").trim() === ""
+          ? `<span class="small muted">última carga: ${esc(it.lastLoad)} kg</span>` : ""}
+      </div>
+      <span class="presc-move">
+        <button type="button" class="btn ghost small" data-action="presc-move"
+          data-key="${esc(it.key)}" data-dir="-1" ${moveUpDisabled ? "disabled" : ""}
+          aria-label="${inGroup ? "Mover dentro do grupo para cima" : "Mover para cima"}">↑</button>
+        <button type="button" class="btn ghost small" data-action="presc-move"
+          data-key="${esc(it.key)}" data-dir="1" ${moveDownDisabled ? "disabled" : ""}
+          aria-label="${inGroup ? "Mover dentro do grupo para baixo" : "Mover para baixo"}">↓</button>
+      </span>
+    </div>
+    <div class="row presc-card-actions">
+      <button type="button" class="btn light small" data-action="presc-swap"
+        data-key="${esc(it.key)}" aria-expanded="${swapping}">⇄ Trocar</button>
+      <button type="button" class="btn ghost small" data-action="presc-edit"
+        data-key="${esc(it.key)}" aria-expanded="${editing}">Editar dose</button>
+      ${inGroup
+        ? `<button type="button" class="btn ghost small" data-action="presc-leave-group"
+            data-key="${esc(it.key)}" title="Sai do grupo e fica logo depois do bloco">Tirar do grupo</button>`
+        : nextUnit
+          ? `<button type="button" class="btn ghost small" data-action="presc-group-next"
+              data-key="${esc(it.key)}">${nextUnit.type === "group"
+                ? "⛓ Entrar no grupo abaixo" : "⛓ Agrupar com o próximo"}</button>`
+          : ""}
+      <button type="button" class="btn ghost small" data-action="presc-remove"
+        data-key="${esc(it.key)}">Remover</button>
+      ${ex.video_url ? videoButton(ex) : ""}
+    </div>
+    ${editing ? `<div class="inline-fields presc-dose-fields">
+      <div><label>Séries</label><input type="number" min="1" max="20"
+        data-presc-field="sets" data-key="${esc(it.key)}" value="${esc(it.sets)}"></div>
+      <div><label>Reps</label><input data-presc-field="reps"
+        data-key="${esc(it.key)}" value="${esc(it.reps)}"></div>
+      <div><label>Carga kg</label><input type="number" step="0.5" min="0"
+        data-presc-field="load" data-key="${esc(it.key)}"
+        value="${esc(it.load ?? "")}" placeholder="em branco"></div>
+      ${inGroup ? "" : `<div><label>Descanso s</label><input type="number" min="0" step="5"
+        data-presc-field="rest_seconds" data-key="${esc(it.key)}" value="${esc(it.rest_seconds)}"></div>`}
+      <div><label>Observações / PSE e RIR alvo</label><input
+        data-presc-field="notes" data-key="${esc(it.key)}"
+        value="${esc(it.notes || "")}" placeholder="Ex.: RIR alvo 2"></div>
+    </div>
+    <p class="small muted">Carga em branco até você ou o aluno preencherem;
+    exercício que continua mantém a última carga.${inGroup
+      ? " Sem descanso entre os exercícios do grupo: o descanso único fica no rodapé do bloco."
+      : " Para bi-set, tri-set ou grupo, use “Agrupar com o próximo”."}</p>` : ""}
+    ${swapping ? `<div class="presc-swap-panel">
+      <label>Equivalentes de ${esc(ex.muscle_group || "")} — dose, posição${inGroup ? " e grupo" : ""} mantidos</label>
+      <input id="presc-swap-search" type="search" autocomplete="off"
+        placeholder="Buscar outro pelo nome…" value="${esc(state.prescSwapSearch)}">
+      <div id="presc-swap-list" class="library-list">${prescSwapListHtml(it)}</div>
+    </div>` : ""}
+  </article>`;
+}
+/* Unidade do Prescrever: card avulso ou bloco unido de grupo (borda
+   vermelha TE, selo BI-SET/TRI-SET/GRUPO, subcards numerados,
+   descanso único editável no rodapé, gravado no último exercício). */
+function prescUnitHtml(unit, unitIndex, units) {
+  if (unit.type === "single") {
+    const it = unit.items[0];
+    return `<div class="presc-unit" data-presc-unit="${esc(it.key)}">${
+      prescCardHtml(it, unit.start, {unit, unitIndex, units, position: 1})}</div>`;
+  }
+  const first = unit.items[0];
+  const last = unit.items[unit.size - 1];
+  const nextUnit = units[unitIndex + 1];
+  const adding = state.prescGroupAddKey === first.key;
+  const sequence = unit.items.map((_, k) => k + 1).join(" → ");
+  return `<section class="presc-unit presc-group" data-presc-unit="${esc(first.key)}"
+      aria-label="${unit.label} com ${unit.size} exercícios, sem descanso entre eles">
+    <div class="presc-group-head">
+      <button type="button" class="presc-handle" data-presc-drag="${esc(first.key)}"
+        aria-label="Arrastar o bloco inteiro (${unit.label})" title="Segure e arraste para mover o bloco inteiro">⋮⋮</button>
+      <span class="badge red presc-group-badge">${unit.label}</span>
+      <span class="presc-group-seq">${sequence}</span>
+      <span class="small muted">sem descanso entre eles</span>
+      <span class="presc-move presc-group-move">
+        <button type="button" class="btn ghost small" data-action="presc-move-unit"
+          data-key="${esc(first.key)}" data-dir="-1" ${unitIndex === 0 ? "disabled" : ""}
+          aria-label="Mover o bloco para cima">↑</button>
+        <button type="button" class="btn ghost small" data-action="presc-move-unit"
+          data-key="${esc(first.key)}" data-dir="1" ${unitIndex === units.length - 1 ? "disabled" : ""}
+          aria-label="Mover o bloco para baixo">↓</button>
+      </span>
+    </div>
+    <div class="presc-group-items">
+      ${unit.items.map((it, k) => `
+        ${k > 0 ? `<div class="presc-group-next" aria-hidden="true">↓ sem descanso</div>` : ""}
+        ${prescCardHtml(it, unit.start + k,
+          {unit, unitIndex, units, position: k + 1})}`).join("")}
+    </div>
+    <div class="presc-group-foot">
+      <div class="presc-group-rest">
+        <label for="presc-block-rest-${esc(last.key)}">Descanso do bloco (s)</label>
+        <input id="presc-block-rest-${esc(last.key)}" type="number" min="0" step="5"
+          data-presc-block-rest data-key="${esc(last.key)}" value="${esc(last.rest_seconds)}">
+        <span class="small muted">só ao fim do bloco, depois do último exercício</span>
+      </div>
+      <div class="row presc-card-actions">
+        <button type="button" class="btn light small" data-action="presc-group-add-toggle"
+          data-key="${esc(first.key)}" aria-expanded="${adding}">＋ Adicionar exercício ao grupo</button>
+        ${nextUnit ? `<button type="button" class="btn ghost small" data-action="presc-group-next"
+          data-key="${esc(first.key)}">${nextUnit.type === "group"
+            ? "⛓ Juntar com o grupo abaixo" : "⛓ Adicionar o próximo ao grupo"}</button>` : ""}
+        <button type="button" class="btn ghost small" data-action="presc-ungroup"
+          data-key="${esc(first.key)}">Desagrupar</button>
+      </div>
+      ${adding ? `<div class="presc-swap-panel">
+        <label>Adicionar ao ${unit.label} — entra no fim do bloco, sem descanso antes dele</label>
+        <input id="presc-group-add-search" type="search" autocomplete="off"
+          placeholder="Buscar exercício pelo nome ou grupamento…"
+          value="${esc(state.prescGroupAddSearch)}">
+        <div id="presc-group-add-list" class="library-list">${prescGroupAddListHtml(first.key)}</div>
+      </div>` : ""}
+    </div>
+  </section>`;
+}
 function renderPrescrever() {
   const d = state.adminData;
   const students = (d.students || []).filter((s) => s.active !== false)
@@ -5599,8 +5995,10 @@ function renderPrescrever() {
     <div class="row spread"><h2>Prescrever</h2>
       <span class="badge">sem IA · custo zero</span></div>
     <p class="small muted">Editor de cards igual ao GEST_TE: arraste pela
-    alça ⋮⋮ para mover, ⇄ Trocar mostra equivalentes já ali e nada muda
-    para o aluno antes de <strong>Aprovar e salvar</strong>.</p>
+    alça ⋮⋮ para mover (o bloco de grupo move inteiro), ⇄ Trocar mostra
+    equivalentes já ali, “Agrupar com o próximo” monta bi-set/tri-set/grupo
+    sem descanso entre eles, e nada muda para o aluno antes de
+    <strong>Aprovar e salvar</strong>.</p>
     <div class="grid two">
       <div><label for="presc-student">Aluno</label>
         <select id="presc-student">${students.map((s) =>
@@ -5615,67 +6013,9 @@ function renderPrescrever() {
     ${draft?.notice ? `<p class="small" role="status">${esc(draft.notice)}</p>` : ""}
     ${draft ? `
     <div class="presc-list" id="presc-list">
-      ${draft.items.map((it, i) => {
-        const ex = prescExercise(it.exercise_id);
-        const editing = state.prescEditingKey === it.key;
-        const swapping = state.prescSwapKey === it.key;
-        return `<article class="presc-card" data-presc-card="${esc(it.key)}">
-          <div class="presc-card-head">
-            <button type="button" class="presc-handle" data-presc-drag="${esc(it.key)}"
-              aria-label="Arrastar para mover ${esc(ex.name || "exercício")}" title="Segure e arraste para mover">⋮⋮</button>
-            ${exerciseThumb(ex)}
-            <div class="ex-head-main">
-              <strong>${i + 1}. ${esc(ex.name || "Exercício removido")}</strong>
-              <span class="badge">${esc(ex.muscle_group || "")}</span>
-              <span class="small muted presc-dose">${prescDoseLine(it)}</span>
-              ${num(it.lastLoad) !== null && String(it.load ?? "").trim() === ""
-                ? `<span class="small muted">última carga: ${esc(it.lastLoad)} kg</span>` : ""}
-            </div>
-            <span class="presc-move">
-              <button type="button" class="btn ghost small" data-action="presc-move"
-                data-key="${esc(it.key)}" data-dir="-1" ${i === 0 ? "disabled" : ""}
-                aria-label="Mover para cima">↑</button>
-              <button type="button" class="btn ghost small" data-action="presc-move"
-                data-key="${esc(it.key)}" data-dir="1" ${i === draft.items.length - 1 ? "disabled" : ""}
-                aria-label="Mover para baixo">↓</button>
-            </span>
-          </div>
-          <div class="row presc-card-actions">
-            <button type="button" class="btn light small" data-action="presc-swap"
-              data-key="${esc(it.key)}" aria-expanded="${swapping}">⇄ Trocar</button>
-            <button type="button" class="btn ghost small" data-action="presc-edit"
-              data-key="${esc(it.key)}" aria-expanded="${editing}">Editar dose</button>
-            <button type="button" class="btn ghost small" data-action="presc-remove"
-              data-key="${esc(it.key)}">Remover</button>
-            ${ex.video_url ? videoButton(ex) : ""}
-          </div>
-          ${editing ? `<div class="inline-fields presc-dose-fields">
-            <div><label>Séries</label><input type="number" min="1" max="20"
-              data-presc-field="sets" data-key="${esc(it.key)}" value="${esc(it.sets)}"></div>
-            <div><label>Reps</label><input data-presc-field="reps"
-              data-key="${esc(it.key)}" value="${esc(it.reps)}"></div>
-            <div><label>Carga kg</label><input type="number" step="0.5" min="0"
-              data-presc-field="load" data-key="${esc(it.key)}"
-              value="${esc(it.load ?? "")}" placeholder="em branco"></div>
-            <div><label>Descanso s</label><input type="number" min="0" step="5"
-              data-presc-field="rest_seconds" data-key="${esc(it.key)}" value="${esc(it.rest_seconds)}"></div>
-            <div><label>Bloco</label><input type="number" min="1" step="1"
-              data-presc-field="biset_group" data-key="${esc(it.key)}"
-              value="${esc(it.biset_group ?? "")}" placeholder="—"></div>
-            <div><label>Observações / PSE e RIR alvo</label><input
-              data-presc-field="notes" data-key="${esc(it.key)}"
-              value="${esc(it.notes || "")}" placeholder="Ex.: RIR alvo 2"></div>
-          </div>
-          <p class="small muted">Carga em branco até você ou o aluno preencherem;
-          exercício que continua mantém a última carga.</p>` : ""}
-          ${swapping ? `<div class="presc-swap-panel">
-            <label>Equivalentes de ${esc(ex.muscle_group || "")} — dose e posição mantidas</label>
-            <input id="presc-swap-search" type="search" autocomplete="off"
-              placeholder="Buscar outro pelo nome…" value="${esc(state.prescSwapSearch)}">
-            <div id="presc-swap-list" class="library-list">${prescSwapListHtml(it)}</div>
-          </div>` : ""}
-        </article>`;
-      }).join("") || `<p class="muted">Nenhum exercício neste treino ainda — adicione da biblioteca abaixo.</p>`}
+      ${(() => { const units = teExerciseBlocks(draft.items);
+        return units.map((unit, ui) => prescUnitHtml(unit, ui, units)).join("") ||
+          `<p class="muted">Nenhum exercício neste treino ainda — adicione da biblioteca abaixo.</p>`; })()}
     </div>
     <h3>Adicionar da biblioteca</h3>
     <input id="presc-add-search" type="search" autocomplete="off"
@@ -5698,6 +6038,10 @@ function renderPrescrever() {
 async function prescApprove() {
   const draft = state.prescDraft;
   if (!draft) return;
+  /* Formato gravado: grupos renumerados, descanso único no último
+     exercício de cada bloco (demais rest_seconds 0), grupo sozinho
+     desfeito. Sem migração: biset_group já existe no banco. */
+  draft.items = tePrescNormalizeGroups(draft.items);
   const errors = tePrescValidate(draft.items);
   if (errors.length) { toast(errors[0]); return; }
   const d = state.adminData;
@@ -5755,10 +6099,39 @@ async function prescApprove() {
     state.prescDraft.notice =
       "Treino aprovado e salvo — já vale para o aluno ao entrar novamente.";
     state.prescSwapKey = null; state.prescEditingKey = null;
+    state.prescGroupAddKey = null; state.prescGroupAddSearch = "";
     toast("Treino aprovado e salvo.");
   } finally {
     state.busy = false; render();
   }
+}
+
+/* Da ficha/aba Treino do aluno direto ao editor Prescrever, já com
+   aluno (e treino, quando informado) selecionados. Rascunho sujo de
+   outro aluno/treino pede confirmação antes de descartar. */
+function openPrescrever(studentId, workoutId = null) {
+  if (!studentId) return false;
+  const draft = state.prescDraft;
+  const changing = draft && (draft.studentId !== studentId ||
+    (workoutId && draft.workoutId !== workoutId));
+  if (changing && draft.dirty &&
+      !confirm("Rascunho do Prescrever com alterações não salvas. Trocar de aluno/treino e descartar?"))
+    return false;
+  if (changing || !draft) {
+    state.prescDraft = null;
+    state.prescSwapKey = null; state.prescEditingKey = null;
+    state.prescGroupAddKey = null; state.prescGroupAddSearch = "";
+  }
+  state.prescStudentId = studentId;
+  if (workoutId) state.prescWorkoutId = workoutId;
+  else if (changing) state.prescWorkoutId = null;
+  state.adminArea = "prescrever";
+  render();
+  requestAnimationFrame(() => {
+    document.querySelector(".presc")
+      ?.scrollIntoView?.({behavior: "smooth", block: "start"});
+  });
+  return true;
 }
 
 function renderAdmin() {
@@ -5876,6 +6249,7 @@ function renderAdmin() {
             ${entry.hasPortal ? `<button type="button" class="btn ghost small" data-action="rotate-code" data-id="${entry.studentId}">Gerar novo código</button>` : ""}
             <button type="button" class="btn light small" data-action="toggle-entry" data-key="${esc(entry.key)}">${entry.active ? "Desativar" : "Ativar"}</button>
             <button type="button" class="btn ghost small" data-action="admin-tab" data-tab="treino">Editar treino</button>
+            ${entry.hasPortal ? `<button type="button" class="btn red small" data-action="open-prescrever" data-student-id="${entry.studentId}">Prescrever treino</button>` : ""}
           </div>
         </div>
         ${entry.hasPortal ? `<p class="small muted">Gerar novo código invalida o anterior imediatamente.</p>
@@ -6930,17 +7304,18 @@ async function shareReport(reportId, source) {
 // a sessão atual é persistida e restaurada ao voltar.
 window.addEventListener("pagehide", () => { try { saveCurrentSession(); } catch (_) {} });
 
-/* Arrastar card do Prescrever pela alça ⋮⋮ (toque e mouse): o card
-   segue o dedo, os demais mostram onde vai soltar e a ordem só muda
-   no rascunho ao soltar. Botões ↑/↓ são a alternativa sem arrastar. */
+/* Arrastar no Prescrever pela alça ⋮⋮ (toque e mouse): a unidade
+   segue o dedo — card avulso ou bloco de grupo inteiro —, as demais
+   mostram onde vai soltar e a ordem só muda no rascunho ao soltar.
+   Botões ↑/↓ são a alternativa sem arrastar. */
 document.addEventListener("pointerdown", (event) => {
   const handle = event.target.closest?.("[data-presc-drag]");
   if (!handle || !state.prescDraft) return;
-  const card = handle.closest("[data-presc-card]");
+  const card = handle.closest("[data-presc-unit]");
   const list = document.getElementById("presc-list");
   if (!card || !list) return;
   event.preventDefault();
-  const cards = $$("[data-presc-card]", list);
+  const cards = $$("[data-presc-unit]", list);
   const from = cards.indexOf(card);
   const startY = event.clientY;
   const rects = cards.map((c) => c.getBoundingClientRect());
@@ -6964,7 +7339,8 @@ document.addEventListener("pointerdown", (event) => {
     card.classList.remove("presc-dragging");
     card.style.transform = "";
     if (to !== from) {
-      state.prescDraft.items = tePrescMove(state.prescDraft.items, from, to);
+      state.prescDraft.items =
+        tePrescMoveUnit(state.prescDraft.items, from, to);
       state.prescDraft.dirty = true;
     }
     render();
@@ -7081,9 +7457,10 @@ document.addEventListener("click", async (event) => {
       state.session.sets[setKey(ex.id,n)] = {...st,status:"done",duration_seconds:duration,rpe:null};
       state.session.pendingRpe = {weId:ex.id,setNumber:n,exerciseName:ex.name,reps:monPrescribedReps(ex.reps)};
       /* Fora de bloco, fluxo atual: o descanso começa ao concluir.
-         No bloco (bi/tri/superset/circuito) o intervalo só começa depois
-         da PSE, junto com a ida automática ao próximo exercício dele
-         (ver set-rpe/nextAfterRpe), e é contado por inteiro. */
+         No bloco (BI-SET/TRI-SET/GRUPO) não há descanso entre os
+         exercícios: depois da PSE a tela vai direto ao próximo dele, e
+         o descanso único do bloco só conta ao fechar a volta/bloco
+         (ver set-rpe/nextAfterRpe), por inteiro e sem pular. */
       if (!blockFor(workout.exercises, exIndex)) startRest(Number(ex.rest_seconds || 0));
       saveCurrentSession(); render();
       await persistSet(ex.id,n);
@@ -7138,12 +7515,11 @@ document.addEventListener("click", async (event) => {
         : Math.min(200, Math.max(0, Math.round(Number(repsRaw) || 0)));
       state.session.sets[setKey(weId,n)] = {...st,rpe:Number(el.dataset.value),reps_done:repsDone};
       state.session.pendingRpe = null;
-      /* Fluxo automático do bloco (bi/tri/superset/circuito): classificada
-         a PSE, a tela vai sozinha ao próximo exercício do bloco (ou ao
-         próximo bloco/exercício, ao fechar as voltas) e o intervalo
-         cadastrado começa a contar, sem liberar o próximo início antes
-         do sinal. Ajuste de esforço e exercícios fora de bloco ficam
-         onde estão, como hoje. */
+      /* Fluxo automático do bloco (BI-SET/TRI-SET/GRUPO): classificada
+         a PSE, a tela vai sozinha ao próximo exercício do bloco, sem
+         descanso entre eles; ao fechar a volta/bloco, o descanso único
+         do bloco conta sem liberar o próximo início antes do sinal.
+         Ajuste de esforço e exercícios fora de bloco ficam onde estão. */
       const workout = currentWorkout();
       const doneCounts = Object.fromEntries((workout?.exercises || [])
         .map(e => [e.id, exerciseSetProgress(e).doneCount]));
@@ -7165,12 +7541,20 @@ document.addEventListener("click", async (event) => {
           const targetProgress = exerciseSetProgress(target);
           const nextSet = Math.min(targetProgress.doneCount + 1, targetProgress.total);
           const restPart = decision.restSeconds > 0
-            ? `Descanso de ${fmtTime(decision.restSeconds)} contando. ` : "";
+            ? `Descanso do bloco de ${fmtTime(decision.restSeconds)} contando. `
+            : decision.type === "block-next"
+              ? "Sem descanso — direto para o próximo do bloco. " : "";
           message = decision.type === "advance"
             ? `${decision.blockLabel} concluído. ${restPart}Próximo: ${target.name} — série ${nextSet} de ${targetProgress.total}.`
             : `${restPart}Agora: ${target.name} — série ${nextSet} de ${targetProgress.total}.`;
         } else if (decision.type === "advance") {
-          message = `${decision.blockLabel} concluído.`;
+          message = `${decision.blockLabel} concluído.` +
+            (decision.restSeconds > 0
+              ? ` Descanso do bloco de ${fmtTime(decision.restSeconds)} contando.`
+              : "");
+        } else if (decision.reason === "block-partners-complete" &&
+                   decision.restSeconds > 0) {
+          message = `Descanso do bloco de ${fmtTime(decision.restSeconds)} contando. Próxima série aqui mesmo.`;
         }
       }
       saveCurrentSession(); render();
@@ -7375,12 +7759,85 @@ document.addEventListener("click", async (event) => {
       state.prescDraft = null;
       await refreshAdmin("Treino criado — adicione os exercícios nos cards.");
     }
+    else if (action === "open-prescrever") {
+      openPrescrever(el.dataset.studentId, el.dataset.workoutId || null);
+    }
     else if (action === "presc-move") {
       const draft = state.prescDraft; if (!draft) return;
       const from = draft.items.findIndex((it) => it.key === el.dataset.key);
-      draft.items = tePrescMove(draft.items, from,
-        from + parseInt(el.dataset.dir, 10));
+      if (from < 0) return;
+      const dir = parseInt(el.dataset.dir, 10);
+      const {unit, unitIndex} = tePrescUnitAt(draft.items, from);
+      /* Subcard reordena só dentro do grupo; avulso move como unidade
+         (nunca parte um grupo ao passar por ele). */
+      draft.items = unit?.type === "group"
+        ? tePrescMoveWithinGroup(draft.items, from, dir)
+        : tePrescMoveUnit(draft.items, unitIndex, unitIndex + dir);
       draft.dirty = true; render();
+    }
+    else if (action === "presc-move-unit") {
+      const draft = state.prescDraft; if (!draft) return;
+      const from = draft.items.findIndex((it) => it.key === el.dataset.key);
+      if (from < 0) return;
+      const {unitIndex} = tePrescUnitAt(draft.items, from);
+      draft.items = tePrescMoveUnit(draft.items, unitIndex,
+        unitIndex + parseInt(el.dataset.dir, 10));
+      draft.dirty = true; render();
+    }
+    else if (action === "presc-group-next") {
+      const draft = state.prescDraft; if (!draft) return;
+      const from = draft.items.findIndex((it) => it.key === el.dataset.key);
+      if (from < 0) return;
+      draft.items = tePrescGroupWithNext(draft.items, from);
+      draft.dirty = true; render();
+      const {unit} = tePrescUnitAt(draft.items, from);
+      toast(unit?.type === "group"
+        ? `${unit.label} montado no rascunho — sem descanso entre eles; descanso único no rodapé do bloco. Só vale ao aprovar.`
+        : "Agrupado no rascunho. Só vale ao aprovar e salvar.");
+    }
+    else if (action === "presc-ungroup") {
+      const draft = state.prescDraft; if (!draft) return;
+      const from = draft.items.findIndex((it) => it.key === el.dataset.key);
+      if (from < 0) return;
+      draft.items = tePrescUngroup(draft.items, from);
+      draft.dirty = true;
+      state.prescGroupAddKey = null; state.prescGroupAddSearch = "";
+      render();
+      toast("Grupo desfeito no rascunho — exercícios avulsos, cada um com seu descanso. Só vale ao aprovar.");
+    }
+    else if (action === "presc-leave-group") {
+      const draft = state.prescDraft; if (!draft) return;
+      const from = draft.items.findIndex((it) => it.key === el.dataset.key);
+      if (from < 0) return;
+      const name = prescExercise(draft.items[from].exercise_id).name ||
+        "Exercício";
+      const {unit} = tePrescUnitAt(draft.items, from);
+      draft.items = tePrescLeaveGroup(draft.items, from);
+      draft.dirty = true; render();
+      toast(unit?.size === 2
+        ? `${name} saiu do grupo no rascunho e o par foi desfeito. Só vale ao aprovar.`
+        : `${name} saiu do grupo no rascunho e ficou logo depois do bloco. Só vale ao aprovar.`);
+    }
+    else if (action === "presc-group-add-toggle") {
+      state.prescGroupAddKey = state.prescGroupAddKey === el.dataset.key
+        ? null : el.dataset.key;
+      state.prescGroupAddSearch = ""; render();
+    }
+    else if (action === "presc-add-to-group") {
+      const draft = state.prescDraft; if (!draft) return;
+      const from = draft.items
+        .findIndex((it) => it.key === el.dataset.groupKey);
+      const ex = prescExercise(el.dataset.id);
+      if (from < 0 || !ex.id) return;
+      const last = prescLastLoads(draft.studentId)[ex.id];
+      draft.items = tePrescInsertIntoGroup(draft.items, from,
+        tePrescNewItem(ex, last));
+      draft.dirty = true;
+      state.prescGroupAddKey = null; state.prescGroupAddSearch = "";
+      render();
+      toast(last === undefined || last === null
+        ? "Adicionado ao grupo no rascunho — carga em branco."
+        : `Adicionado ao grupo no rascunho — última carga: ${last} kg.`);
     }
     else if (action === "presc-swap") {
       state.prescSwapKey = state.prescSwapKey === el.dataset.key
@@ -7393,12 +7850,16 @@ document.addEventListener("click", async (event) => {
       const ex = prescExercise(el.dataset.id);
       if (idx < 0 || !ex.id) return;
       const last = prescLastLoads(draft.studentId)[ex.id];
+      const group = prescGroupInfoFor(draft.items, idx);
+      /* Trocar mantém dose, posição e grupo (tePrescSwapItem só muda
+         o exercício e a carga pela regra branco/última). */
       draft.items[idx] = tePrescSwapItem(draft.items[idx], ex, last);
       draft.dirty = true; state.prescSwapKey = null;
       state.prescSwapSearch = ""; render();
-      toast(last === undefined || last === null
+      toast((last === undefined || last === null
         ? "Exercício trocado — carga em branco até preencher."
-        : `Exercício trocado — última carga mantida: ${last} kg.`);
+        : `Exercício trocado — última carga mantida: ${last} kg.`) +
+        (group ? ` Continua no ${group.label}, na mesma posição.` : ""));
     }
     else if (action === "presc-edit") {
       state.prescEditingKey = state.prescEditingKey === el.dataset.key
@@ -7410,7 +7871,8 @@ document.addEventListener("click", async (event) => {
       const it = draft.items.find((x) => x.key === el.dataset.key);
       if (!it) return;
       if (!confirm(`Remover ${prescExercise(it.exercise_id).name || "este exercício"} do rascunho? Só vale ao aprovar e salvar.`)) return;
-      draft.items = draft.items.filter((x) => x.key !== it.key);
+      draft.items = tePrescRemoveItem(draft.items,
+        draft.items.findIndex((x) => x.key === it.key));
       draft.dirty = true;
       if (state.prescSwapKey === it.key) state.prescSwapKey = null;
       if (state.prescEditingKey === it.key) state.prescEditingKey = null;
@@ -7430,7 +7892,8 @@ document.addEventListener("click", async (event) => {
     else if (action === "presc-discard") {
       if (!confirm("Descartar as alterações do rascunho?")) return;
       state.prescDraft = null; state.prescSwapKey = null;
-      state.prescEditingKey = null; render();
+      state.prescEditingKey = null; state.prescGroupAddKey = null;
+      state.prescGroupAddSearch = ""; render();
     }
     else if (action === "presc-approve") await prescApprove();
     else if (action === "create-student") await createStudent();
@@ -7507,7 +7970,16 @@ document.addEventListener("change", async (event) => {
         state.prescStudentId = el.value; state.prescWorkoutId = null;
       } else state.prescWorkoutId = el.value;
       state.prescDraft = null; state.prescSwapKey = null;
-      state.prescEditingKey = null; render();
+      state.prescEditingKey = null; state.prescGroupAddKey = null;
+      state.prescGroupAddSearch = ""; render();
+    }
+    else if (el.matches("[data-presc-block-rest]")) {
+      /* Descanso do bloco: grava no último exercício dele, sem render
+         (Tab não perde o foco) e sem salvar — só no Aprovar. */
+      const it = state.prescDraft?.items
+        .find((x) => x.key === el.dataset.key);
+      if (it) { it.rest_seconds = el.value;
+        state.prescDraft.dirty = true; prescSyncDoseUi(it); }
     }
     else if (el.matches("[data-presc-field]")) {
       /* Sem render(): Tab precisa cair no próximo campo. O valor já
@@ -7563,7 +8035,7 @@ document.addEventListener("change", async (event) => {
       if (field === "biset_group") {
         value = String(value).trim() === "" ? null : parseInt(value,10);
         if (value !== null && (!Number.isInteger(value) || value < 1)) {
-          toast("Grupo do bloco: use um número a partir de 1, igual nos exercícios seguidos do bi-set/tri-set/superset/circuito, ou deixe vazio.");
+          toast("Grupo do bloco: use um número a partir de 1, igual nos exercícios seguidos do BI-SET/TRI-SET/GRUPO, ou deixe vazio. Para montar grupos, prefira o Prescrever.");
           await refreshAdmin();
           return;
         }
@@ -7576,7 +8048,12 @@ document.addEventListener("change", async (event) => {
 
 document.addEventListener("input", (event) => {
   const el = event.target;
-  if (el.matches?.("[data-presc-field]")) {
+  if (el.matches?.("[data-presc-block-rest]")) {
+    const it = state.prescDraft?.items.find((x) => x.key === el.dataset.key);
+    if (it) { it.rest_seconds = el.value;
+      state.prescDraft.dirty = true; prescSyncDoseUi(it); }
+  }
+  else if (el.matches?.("[data-presc-field]")) {
     const it = state.prescDraft?.items.find((x) => x.key === el.dataset.key);
     if (it) { it[el.dataset.prescField] = el.value;
       state.prescDraft.dirty = true; prescSyncDoseUi(it); }
@@ -7592,6 +8069,12 @@ document.addEventListener("input", (event) => {
       .find((x) => x.key === state.prescSwapKey);
     const list = document.getElementById("presc-swap-list");
     if (list && it) list.innerHTML = prescSwapListHtml(it);
+  }
+  else if (el.id === "presc-group-add-search") {
+    state.prescGroupAddSearch = el.value;
+    const list = document.getElementById("presc-group-add-list");
+    if (list && state.prescGroupAddKey)
+      list.innerHTML = prescGroupAddListHtml(state.prescGroupAddKey);
   }
   else   if (el.id === "session-comment" && state.session) {
     state.session.comment = el.value;
