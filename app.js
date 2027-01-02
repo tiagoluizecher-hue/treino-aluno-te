@@ -1435,8 +1435,7 @@ function renderStudent() {
       <p class="hero-subtitle"><span class="microcycle-label">Treino</span><span>Sem treino ativo no momento</span></p>
     </section>
     ${renderStudentMainTabs()}
-    ${renderGamificationCard()}
-    ${renderRecoveryCard()}
+      ${renderRecoveryCard()}
     <section class="card"><h2>Ainda não há treino ativo para você</h2>
       <p>Fale com o Tiago. Tuas avaliações, quando houver, ficam na aba Avaliações.</p>
     </section>
@@ -1456,7 +1455,6 @@ function renderStudent() {
   </section>
 
   ${renderStudentMainTabs()}
-  ${renderGamificationCard()}
   ${renderRecoveryCard()}
   <div class="student-workout-sticky">
   <div class="row spread student-workout-row">
