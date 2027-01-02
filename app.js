@@ -747,14 +747,19 @@ function toast(message) {
 }
 
 function shell(content) {
+  /* Aluno não vê atalho para o painel: a navegação Aluno/Painel só
+     aparece para o Tiago já logado como admin neste aparelho. O
+     acesso dele continua pelo endereço direto #/admin. */
+  const adminNav = adminLoggedIn() ? `
+    <nav class="top-actions" aria-label="Áreas do aplicativo">
+      <a class="btn ${state.route === "aluno" ? "red" : "ghost"} small" href="#/aluno">Aluno</a>
+      <a class="btn ${state.route === "admin" || state.route === "recovery" ? "red" : "ghost"} small" href="#/admin">Painel do Tiago</a>
+    </nav>` : "";
   return `
   <header class="topbar"><div class="topbar-inner">
     <img class="logo" src="assets/logo-te-simbolo.png" alt="Logo TE de Tiago Echer">
     <div class="brand"><strong>TIAGO ECHER</strong><span>PERSONAL TRAINER</span></div>
-    <nav class="top-actions">
-      <a class="btn ${state.route === "aluno" ? "red" : "ghost"} small" href="#/aluno">Aluno</a>
-      <a class="btn ${state.route === "admin" || state.route === "recovery" ? "red" : "ghost"} small" href="#/admin">Painel do Tiago</a>
-    </nav>
+    ${adminNav}
   </div></header>
   <main class="wrap">
     ${BACKEND ? "" : `<div class="demo-banner">MODO DEMONSTRAÇÃO LOCAL — sem backend conectado. Os registros ficam só neste navegador e não sincronizam com o Tiago. Código do aluno: <strong>${DEMO_CODE}</strong></div>`}
@@ -1090,7 +1095,7 @@ function renderInstallButton() {
     ${state.installHelp ? `<div class="install-help" role="note">
       <p><strong>Android:</strong> toque no menu ⋮ do navegador e em “Instalar app” ou “Adicionar à tela inicial”.</p>
       <p><strong>iPhone:</strong> toque em Compartilhar e depois em “Adicionar à Tela de Início”.</p>
-      <p>Depois é só abrir pelo ícone <strong>Treino TE</strong>, como um aplicativo. No Android, segurar o ícone mostra os atalhos <strong>Painel do Tiago</strong> e <strong>Área do aluno</strong>.</p>
+      <p>Depois é só abrir pelo ícone <strong>Treino TE</strong>, como um aplicativo.</p>
     </div>` : ""}
   </div>`;
 }

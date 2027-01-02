@@ -44,20 +44,6 @@
   "theme_color": "#e5484d",
   "shortcuts": [
     {
-      "name": "Painel do Tiago",
-      "short_name": "Painel",
-      "description": "Abrir o painel do Tiago: alunos, códigos, treinos e sessões.",
-      "url": "./#/admin",
-      "icons": [
-        {
-          "src": "assets/icons/icon-192.png",
-          "sizes": "192x192",
-          "type": "image/png",
-          "purpose": "any"
-        }
-      ]
-    },
-    {
       "name": "Área do aluno",
       "short_name": "Aluno",
       "description": "Abrir a área do aluno para entrar com o código de acesso.",
