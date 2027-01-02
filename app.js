@@ -299,10 +299,14 @@ function tePrescEquivalents(exercises, current, limit = 12) {
     .slice(0, limit).map((x) => x.e);
 }
 function tePrescSearch(exercises, query, limit = 30) {
-  const q = tePrescNorm(query);
-  const list = (exercises || []).filter((e) =>
-    !q || tePrescNorm(e.name).includes(q) ||
-    tePrescNorm(e.muscle_group).includes(q));
+  const tokens = tePrescNorm(query).split(/[^A-Z0-9]+/).filter(Boolean);
+  const list = (exercises || []).filter((e) => {
+    if (!tokens.length) return true;
+    const words = tePrescNorm(`${e.name} ${e.muscle_group}`)
+      .split(/[^A-Z0-9]+/).filter(Boolean);
+    return tokens.every((token) => words.some((word) =>
+      word.startsWith(token) || token.startsWith(word)));
+  });
   return list.slice(0, limit);
 }
 function tePrescValidate(items) {
